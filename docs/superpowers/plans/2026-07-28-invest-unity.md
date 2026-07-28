@@ -1011,7 +1011,7 @@ git commit -m "feat: EODHD and FMP fetch clients"
 
 **Interfaces:**
 - Consumes: `parse.to_float`, `parse.to_date`
-- Produces: `normalize_eodhd(payload: dict, ticker: str) -> pl.DataFrame`, `normalize_fmp(payload: list, ticker: str, statement: str) -> pl.DataFrame`, `LONG_SCHEMA: dict[str, pl.DataType]`. Both return the long-form schema from the data-model section.
+- Produces: `normalize_eodhd(payload: dict, ticker: str) -> pl.DataFrame`, `normalize_fmp(payload: list, ticker: str) -> pl.DataFrame`, `LONG_SCHEMA: dict[str, pl.DataType]`. Both return the long-form schema from the data-model section.
 
 EODHD nests statements as `Financials.Income_Statement.yearly.{date}.{field}`; FMP returns a flat list of period records. Ported from `InvestProj/02_bronze_normalize.py:105-183` and `:487-522`.
 
@@ -1142,38 +1142,38 @@ def test_eodhd_tags_vendor_and_ticker(eodhd_payload):
 
 
 def test_fmp_produces_long_schema(fmp_payload):
-    df = normalize_fmp(fmp_payload, "AAPL", "income-statement")
+    df = normalize_fmp(fmp_payload, "AAPL")
     assert set(df.columns) == set(LONG_SCHEMA)
     assert df.height > 0
 
 
 def test_fmp_extracts_values(fmp_payload):
-    df = normalize_fmp(fmp_payload, "AAPL", "income-statement")
+    df = normalize_fmp(fmp_payload, "AAPL")
     rev = df.filter((pl.col("field") == "revenue") & (pl.col("fiscal_year") == 2023))
     assert rev["value"][0] == 383285000000.0
 
 
 def test_fmp_drops_non_numeric_metadata(fmp_payload):
-    df = normalize_fmp(fmp_payload, "AAPL", "income-statement")
+    df = normalize_fmp(fmp_payload, "AAPL")
     fields = set(df["field"].to_list())
     for meta in ("symbol", "date", "period", "fiscalYear"):
         assert meta not in fields
 
 
 def test_fmp_tags_vendor(fmp_payload):
-    df = normalize_fmp(fmp_payload, "AAPL", "income-statement")
+    df = normalize_fmp(fmp_payload, "AAPL")
     assert df["vendor"].unique().to_list() == ["fmp"]
 
 
 def test_empty_payloads_return_empty_frame_not_error():
     assert normalize_eodhd({}, "AAPL.US").height == 0
-    assert normalize_fmp([], "AAPL", "income-statement").height == 0
+    assert normalize_fmp([], "AAPL").height == 0
     assert set(normalize_eodhd({}, "AAPL.US").columns) == set(LONG_SCHEMA)
 
 
 def test_both_vendors_are_concatenable(eodhd_payload, fmp_payload):
     a = normalize_eodhd(eodhd_payload, "AAPL.US")
-    b = normalize_fmp(fmp_payload, "AAPL", "income-statement")
+    b = normalize_fmp(fmp_payload, "AAPL")
     combined = pl.concat([a, b.select(a.columns)])
     assert combined.height == a.height + b.height
 ```
@@ -1263,7 +1263,7 @@ def normalize_eodhd(payload: dict, ticker: str) -> pl.DataFrame:
     return _rows_to_frame(rows)
 
 
-def normalize_fmp(payload: list, ticker: str, statement: str) -> pl.DataFrame:
+def normalize_fmp(payload: list, ticker: str) -> pl.DataFrame:
     """Flatten one FMP statement response into long form."""
     rows: list[dict] = []
     for record in payload or []:
@@ -2168,7 +2168,7 @@ def run_normalize(settings: Settings) -> None:
     for endpoint in fmp.ENDPOINTS:
         for path in sorted((settings.raw_dir / "fmp" / endpoint).glob("*.json")):
             payload = json.loads(path.read_text(encoding="utf-8"))
-            fmp_frames.append(normalize_fmp(payload, path.stem, endpoint))
+            fmp_frames.append(normalize_fmp(payload, path.stem))
 
     for vendor, frames in (("eodhd", eod_frames), ("fmp", fmp_frames)):
         df = pl.concat(frames) if frames else pl.DataFrame(schema=LONG_SCHEMA)
@@ -2653,9 +2653,13 @@ def test_no_absolute_windows_paths():
 
 
 def test_pandas_is_not_imported():
-    for path in python_files():
-        text = path.read_text(encoding="utf-8")
-        assert "import pandas" not in text or "to_pandas" in text, f"{path} imports pandas"
+    # polars' .to_pandas() is fine -- plotly needs it. A direct import is not.
+    direct = re.compile(r"^\s*(import pandas|from pandas)", re.MULTILINE)
+    offenders = [
+        str(p) for p in python_files()
+        if direct.search(p.read_text(encoding="utf-8"))
+    ]
+    assert not offenders, f"direct pandas import in {offenders}"
 
 
 def test_settings_toml_is_gitignored():
