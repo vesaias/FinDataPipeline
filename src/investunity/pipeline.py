@@ -138,6 +138,22 @@ def run_fetch(settings: Settings, tickers: list[str] | None = None) -> None:
         len(pairs) - len(failures), len(pairs), len(partial),
     )
 
+    # A partial failure stays non-fatal (already reported above); a total
+    # failure -- every ticker in the run failed -- must not exit 0. Before
+    # this, run_normalize raised after partial output while run_fetch logged
+    # "fetched 0 of N" at ERROR and returned normally, so the two stages
+    # disagreed on what "failed" means and a scripted or cron-driven run
+    # could not detect a total fetch failure from the exit code. ValueError
+    # rather than FetchError because cli.main already catches ValueError and
+    # OSError and turns them into "error: ..." plus a non-zero exit; a new
+    # exception type would need a new except clause to avoid a bare traceback.
+    if pairs and len(failures) == len(pairs):
+        names = ", ".join(name for name, _ in failures[:_LOG_SAMPLE])
+        raise ValueError(
+            f"fetch failed for all {len(pairs)} ticker(s) (showing up to "
+            f"{_LOG_SAMPLE}): {names}"
+        )
+
 
 def run_normalize(settings: Settings) -> None:
     """Convert every raw JSON file into long-form parquet, one file per vendor.

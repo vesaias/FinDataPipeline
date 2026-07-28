@@ -1,5 +1,6 @@
 import pytest
 from investunity.cli import build_parser, main
+from investunity.vendors import eodhd, fmp
 
 
 def test_parser_exposes_all_subcommands():
@@ -153,6 +154,27 @@ def test_invalid_log_level_exits_nonzero_instead_of_raising(tmp_path, capsys, mo
     err = capsys.readouterr().err
     assert code == 1
     assert "NOISY" in err
+
+
+# --- F3: run_fetch must not exit 0 when every ticker fails -----------------
+
+
+def test_fetch_all_tickers_failing_exits_nonzero(tmp_path, capsys, monkeypatch):
+    monkeypatch.setenv("INVESTUNITY_EODHD_API_TOKEN", "t")
+    monkeypatch.setenv("INVESTUNITY_FMP_API_KEY", "k")
+    cfg, _, _ = _write_minimal_project(tmp_path)
+
+    monkeypatch.setattr(
+        eodhd, "fetch_ticker", lambda s, t: ({}, ["fundamentals (status 500)"])
+    )
+    monkeypatch.setattr(
+        fmp, "fetch_ticker", lambda s, t: ({}, ["income-statement/annual (status 500)"])
+    )
+
+    code = main(["--config", str(cfg), "fetch"])
+    err = capsys.readouterr().err
+    assert code != 0
+    assert "AAPL" in err
 
 
 def test_empty_ticker_file_exits_nonzero_with_clear_message(tmp_path, capsys, monkeypatch):

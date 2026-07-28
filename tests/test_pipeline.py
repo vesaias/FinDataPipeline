@@ -188,13 +188,18 @@ def test_run_fetch_counts_a_ticker_that_fetched_nothing_as_failed(
 ):
     # I2: fetch_ticker returns {} on total failure and never raises, so the
     # pair was not recorded as a failure and the summary called it fetched.
+    #
+    # F3: every ticker in the run failing must also raise -- a scripted or
+    # cron-driven run cannot detect a total fetch failure from the exit code
+    # otherwise. The log lines are still emitted before the raise.
     _stub_vendors(
         monkeypatch,
         ({}, ["fundamentals (status 500)"]),
         ({}, ["income-statement/annual (status 500)"]),
     )
     with caplog.at_level(logging.INFO, logger="investunity.pipeline"):
-        run_fetch(settings)
+        with pytest.raises(ValueError, match="AAPL"):
+            run_fetch(settings)
 
     assert "fetched 0 of 1 tickers" in caplog.text
     assert "1 of 1 ticker(s) failed to fetch" in caplog.text
@@ -240,6 +245,55 @@ def test_run_fetch_rejects_an_unmatched_ticker(settings):
     # "fetch --ticker WRONGFORM" logged "0 of 0" and exited 0.
     with pytest.raises(ValueError, match="WRONGFORM"):
         run_fetch(settings, ["WRONGFORM"])
+
+
+def test_run_fetch_some_succeed_some_fail_does_not_raise_and_reports_both(
+    tmp_path, monkeypatch, caplog
+):
+    # F3: a partial failure across the *set* of tickers (as opposed to a
+    # partial failure of endpoints within one ticker, covered above) must
+    # stay non-fatal -- only a total wipeout raises. The failure is still
+    # visible in the summary either way.
+    data_dir = tmp_path / "data"
+    mapping_file = tmp_path / "mapping.csv"
+    mapping_file.write_text(MAPPING_CSV, encoding="utf-8")
+    ticker_file = tmp_path / "tickers.csv"
+    ticker_file.write_text(
+        "eodhd_ticker,fmp_ticker,name\n"
+        "AAPL.US,AAPL,Apple Inc\n"
+        "MSFT.US,MSFT,Microsoft Corp\n",
+        encoding="utf-8",
+    )
+    two_ticker_settings = Settings(
+        eodhd_api_token="t",
+        fmp_api_key="k",
+        data_dir=data_dir,
+        raw_dir=data_dir / "raw",
+        normalized_dir=data_dir / "normalized",
+        output_dir=data_dir / "output",
+        mapping_file=mapping_file,
+        ticker_file=ticker_file,
+    )
+
+    def fake_eodhd_fetch(s, ticker):
+        if ticker == "AAPL.US":
+            return {}, ["fundamentals (status 500)"]
+        return {"fundamentals": {"Financials": {}}}, []
+
+    def fake_fmp_fetch(s, ticker):
+        if ticker == "AAPL":
+            return {}, ["income-statement/annual (status 500)"]
+        return {"income-statement/annual": []}, []
+
+    monkeypatch.setattr(eodhd, "fetch_ticker", fake_eodhd_fetch)
+    monkeypatch.setattr(fmp, "fetch_ticker", fake_fmp_fetch)
+
+    with caplog.at_level(logging.INFO, logger="investunity.pipeline"):
+        run_fetch(two_ticker_settings)  # must not raise -- one ticker still succeeded
+
+    assert "fetched 1 of 2 tickers" in caplog.text
+    assert "1 of 2 ticker(s) failed to fetch" in caplog.text
+    assert "AAPL.US" in caplog.text
 
 
 def test_run_fetch_accepts_either_vendor_form(settings, monkeypatch):
