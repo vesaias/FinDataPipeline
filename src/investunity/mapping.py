@@ -1,0 +1,81 @@
+"""The field mapping: the heart of this project.
+
+mapping.csv records, for each internal field name, what EODHD calls it and
+what FMP calls it. A blank means that vendor does not carry the field at all.
+"""
+from __future__ import annotations
+
+import csv
+import io
+from dataclasses import dataclass
+from pathlib import Path
+
+VENDORS = ("eodhd", "fmp")
+_COLUMN = {"eodhd": "eod_field", "fmp": "fmp_field"}
+
+
+@dataclass(frozen=True)
+class MappingRow:
+    internal_name: str
+    eod_field: str
+    fmp_field: str
+
+    def field_for(self, vendor: str) -> str:
+        return self.eod_field if vendor == "eodhd" else self.fmp_field
+
+
+class FieldMap:
+    def __init__(self, rows: list[MappingRow]) -> None:
+        self.rows = rows
+        self._to_internal: dict[str, dict[str, str]] = {v: {} for v in VENDORS}
+        for row in rows:
+            for vendor in VENDORS:
+                field = row.field_for(vendor)
+                if field:
+                    self._to_internal[vendor][field] = row.internal_name
+
+    @staticmethod
+    def _check_vendor(vendor: str) -> None:
+        if vendor not in VENDORS:
+            raise ValueError(f"unknown vendor {vendor!r}; expected one of {VENDORS}")
+
+    def internal_for(self, vendor: str, field: str) -> str | None:
+        self._check_vendor(vendor)
+        return self._to_internal[vendor].get(field)
+
+    def vendor_field(self, vendor: str, internal: str) -> str | None:
+        self._check_vendor(vendor)
+        for row in self.rows:
+            if row.internal_name == internal:
+                return row.field_for(vendor) or None
+        return None
+
+    def internal_names(self) -> list[str]:
+        return [r.internal_name for r in self.rows]
+
+    def vendor_only(self, vendor: str) -> list[str]:
+        """Internal names this vendor carries and the other does not."""
+        self._check_vendor(vendor)
+        other = [v for v in VENDORS if v != vendor][0]
+        return [
+            r.internal_name for r in self.rows
+            if r.field_for(vendor) and not r.field_for(other)
+        ]
+
+
+def load_field_map(path: Path) -> FieldMap:
+    text = Path(path).read_text(encoding="utf-8-sig", errors="ignore")
+    reader = csv.DictReader(io.StringIO(text), delimiter=";")
+    rows = []
+    for r in reader:
+        name = (r.get("internal_name") or "").strip()
+        if not name:
+            continue
+        rows.append(MappingRow(
+            internal_name=name,
+            eod_field=(r.get("eod_field") or "").strip(),
+            fmp_field=(r.get("fmp_field") or "").strip(),
+        ))
+    if not rows:
+        raise ValueError(f"no mapping rows found in {path}")
+    return FieldMap(rows)
