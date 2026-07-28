@@ -212,15 +212,20 @@ fmp_api_key = "k"
     assert s.vendor_priority == ("eodhd", "fmp")
 
 
-def test_paths_are_relative_to_project_not_absolute(tmp_path):
+def test_paths_derive_from_project_root(tmp_path):
+    # Guards against a hardcoded absolute path like the original
+    # 13_screener_app.py's `Path(r"V:\InvestProj\data\gold")`. The source
+    # scan in test_scope_guards.py catches the literal; this pins the shape.
+    from investunity.config import PROJECT_ROOT
     cfg = write_config(tmp_path, """
 [credentials]
 eodhd_api_token = "t"
 fmp_api_key = "k"
 """)
     s = load_settings(cfg)
-    assert not str(s.data_dir).startswith("V:")
+    assert s.data_dir == PROJECT_ROOT / "data"
     assert s.raw_dir == s.data_dir / "raw"
+    assert s.output_dir == s.data_dir / "output"
 
 
 def test_settings_is_frozen(tmp_path):
