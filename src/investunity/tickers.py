@@ -20,6 +20,15 @@ class TickerPair:
 
 
 class TickerMap:
+    """Queryable view of the ticker file.
+
+    Like FieldMap, the single-ticker lookups (fmp_to_eodhd, eodhd_to_fmp,
+    unified) are public API rather than internal helpers: they answer the
+    question a consumer of this data actually has about one symbol.
+    unify.canonical_ticker() works from .pairs directly because it rewrites
+    a whole column at once and a per-row lookup would be the wrong shape.
+    """
+
     def __init__(self, pairs: list[TickerPair]) -> None:
         self.pairs = pairs
         self._fmp_to_eod = {p.fmp_ticker: p.eodhd_ticker for p in pairs if p.fmp_ticker}

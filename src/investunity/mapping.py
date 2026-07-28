@@ -24,6 +24,20 @@ class MappingRow:
 
 
 class FieldMap:
+    """Queryable view of mapping.csv.
+
+    internal_for, vendor_field and vendor_only have no caller inside this
+    package and that is deliberate: mapping.csv is the asset this project
+    exists to publish, and FieldMap is how a consumer inspects it -- "what
+    does EODHD call this?", "which fields does only FMP carry?". They are
+    public API with tests, not leftovers.
+
+    unify.harmonize() deliberately does not use internal_for. A per-row
+    Python lookup would defeat the point of a columnar join, so it builds a
+    small polars frame and joins on it instead; internal_for is the same
+    mapping for callers who have one field rather than a table.
+    """
+
     def __init__(self, rows: list[MappingRow]) -> None:
         self.rows = rows
         self._to_internal: dict[str, dict[str, str]] = {v: {} for v in VENDORS}
