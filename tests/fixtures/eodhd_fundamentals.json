@@ -15,13 +15,22 @@
           "costOfRevenue": "223546000000",
           "netIncome": "99803000000"
         }
+      },
+      "quarterly": {
+        "2024-06-29": {
+          "date": "2024-06-29",
+          "totalRevenue": "85777000000",
+          "costOfRevenue": "47180000000",
+          "netIncome": "21448000000"
+        }
       }
     },
     "Cash_Flow": {
       "yearly": {
         "2023-09-30": {
           "date": "2023-09-30",
-          "totalCashFromOperatingActivities": "110543000000"
+          "totalCashFromOperatingActivities": "110543000000",
+          "netIncome": "90000000000"
         }
       }
     }

@@ -16,5 +16,14 @@
     "revenue": 394328000000,
     "costOfRevenue": 223546000000,
     "netIncome": 99803000000
+  },
+  {
+    "symbol": "AAPL",
+    "date": "2024-06-29",
+    "fiscalYear": "2024",
+    "period": "Q3",
+    "revenue": 85777000000,
+    "costOfRevenue": 47180000000,
+    "netIncome": 21448000000
   }
 ]
