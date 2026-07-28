@@ -1,3 +1,5 @@
+import logging
+
 import polars as pl
 import pytest
 
@@ -118,3 +120,68 @@ def test_unify_handles_both_empty(field_map, ticker_map):
     wide, prov = unify(empty, empty, field_map, ticker_map, ("eodhd", "fmp"))
     assert wide.height == 0
     assert prov.height == 0
+
+
+# --- Finding 1: GRAIN must not include report_end_date ---------------------
+
+def test_unify_merges_facts_with_differing_report_end_dates(field_map, ticker_map):
+    # EODHD and FMP report the same fiscal period with end dates a day
+    # apart -- this must still produce one merged company-period row, not
+    # two rows each missing the other vendor's fields.
+    eod = long_frame([{"ticker": "AAPL.US", "vendor": "eodhd", "period_level": "annual",
+                       "fiscal_year": 2023, "report_end_date": "2023-09-30",
+                       "field": "totalRevenue", "value": 383285.0}])
+    fmp = long_frame([{"ticker": "AAPL", "vendor": "fmp", "period_level": "annual",
+                       "fiscal_year": 2023, "report_end_date": "2023-09-29",
+                       "field": "totalEquity", "value": 62146.0}])
+    wide, _ = unify(eod, fmp, field_map, ticker_map, ("eodhd", "fmp"))
+    assert wide.height == 1
+    assert wide["revenue"][0] == 383285.0
+    assert wide["equity"][0] == 62146.0
+    assert wide["report_end_date"][0] == "2023-09-30"
+
+
+# --- Finding 2: a null value from the priority vendor must not win --------
+
+def test_null_value_from_priority_vendor_does_not_beat_real_fallback(field_map, ticker_map):
+    eod = long_frame([{"ticker": "AAPL.US", "vendor": "eodhd", "period_level": "annual",
+                       "fiscal_year": 2023, "report_end_date": "2023-09-30",
+                       "field": "totalRevenue", "value": None}])
+    fmp = long_frame([{"ticker": "AAPL", "vendor": "fmp", "period_level": "annual",
+                       "fiscal_year": 2023, "report_end_date": "2023-09-30",
+                       "field": "revenue", "value": 200.0}])
+    wide, prov = unify(eod, fmp, field_map, ticker_map, ("eodhd", "fmp"))
+    assert wide["revenue"][0] == 200.0
+    rev = prov.filter(pl.col("internal_name") == "revenue")
+    assert rev["source_vendor"][0] == "fmp"
+
+
+# --- Finding 3: an unmapped FMP ticker must be logged, not silent ---------
+
+def test_unmapped_fmp_ticker_is_logged(field_map, ticker_map, caplog):
+    empty = pl.DataFrame(schema=LONG_SCHEMA)
+    fmp = long_frame([{"ticker": "UNKNOWN", "vendor": "fmp", "period_level": "annual",
+                       "fiscal_year": 2023, "report_end_date": "2023-09-30",
+                       "field": "revenue", "value": 100.0}])
+    with caplog.at_level(logging.INFO, logger="investunity.unify"):
+        unify(empty, fmp, field_map, ticker_map, ("eodhd", "fmp"))
+    assert "UNKNOWN" in caplog.text
+
+
+# --- Finding 4: an internal_name colliding with a grain column must fail --
+
+def test_internal_name_colliding_with_grain_column_raises(ticker_map):
+    empty = pl.DataFrame(schema=LONG_SCHEMA)
+    bad_map = FieldMap([MappingRow("ticker", "someEodField", "someFmpField")])
+    with pytest.raises(ValueError, match="ticker"):
+        unify(empty, empty, bad_map, ticker_map, ("eodhd", "fmp"))
+
+
+# --- Finding 7: harmonize's empty-frame branch, exercised directly --------
+
+def test_harmonize_handles_empty_frame(field_map, eodhd_long):
+    empty = pl.DataFrame(schema=LONG_SCHEMA)
+    out_empty = harmonize(empty, field_map)
+    out_nonempty = harmonize(eodhd_long, field_map)
+    assert out_empty.height == 0
+    assert out_empty.schema == out_nonempty.schema
