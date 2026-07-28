@@ -451,10 +451,12 @@ def test_float_passthrough():
 
 def test_float_european_decimal_comma():
     assert to_float("1.234,56") == 1234.56
+    assert to_float("1234,56") == 1234.56
 
 
 def test_float_us_thousands_separator():
     assert to_float("1,234.56") == 1234.56
+    assert to_float("1234.56") == 1234.56
 
 
 def test_float_plain_string():
@@ -562,8 +564,11 @@ def to_float(x: Any) -> float | None:
     t = x.strip()
     if not t:
         return None
-    # "1.234,56" -- dots group, comma decides the decimal
-    if t.count(",") > 0 and t.count(".") == 0:
+    # Whichever separator appears last is the decimal point:
+    # "1.234,56" is European (comma last), "1,234.56" is US (dot last).
+    # The original InvestProj code tested `count(",") > 0 and count(".") == 0`,
+    # which sent "1.234,56" down the US branch and returned 1.23456.
+    if t.rfind(",") > t.rfind("."):
         t = t.replace(".", "").replace(",", ".")
     else:
         t = t.replace(",", "")
