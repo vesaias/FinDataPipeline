@@ -25,3 +25,4 @@ data/output/*
 # kept on disk but never published.
 docs/superpowers/
 .superpowers/
+.full-review/
