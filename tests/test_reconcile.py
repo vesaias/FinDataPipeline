@@ -1,0 +1,138 @@
+import polars as pl
+import pytest
+
+from investunity.mapping import FieldMap, MappingRow
+from investunity.normalize import LONG_SCHEMA
+from investunity.reconcile import reconcile, summarize_coverage, summarize_disagreements
+from investunity.tickers import TickerMap, TickerPair
+
+
+@pytest.fixture
+def field_map():
+    return FieldMap([
+        MappingRow("revenue", "totalRevenue", "revenue"),
+        MappingRow("equity", "", "totalEquity"),
+        MappingRow("cpltd", "shortLongTermDebt", ""),
+    ])
+
+
+@pytest.fixture
+def ticker_map():
+    return TickerMap([TickerPair("AAPL.US", "AAPL", "Apple Inc")])
+
+
+def row(vendor, ticker, field, value, year=2023):
+    return {"ticker": ticker, "vendor": vendor, "period_level": "annual",
+            "fiscal_year": year, "report_end_date": f"{year}-09-30",
+            "field": field, "value": value}
+
+
+def frame(rows):
+    return pl.DataFrame(rows, schema=LONG_SCHEMA)
+
+
+def test_identical_values_agree(field_map, ticker_map):
+    eod = frame([row("eodhd", "AAPL.US", "totalRevenue", 100.0)])
+    fmp = frame([row("fmp", "AAPL", "revenue", 100.0)])
+    out = reconcile(eod, fmp, field_map, ticker_map, 0.01)
+    assert out["status"][0] == "agree"
+    assert out["rel_diff"][0] == 0.0
+
+
+def test_small_difference_within_tolerance_agrees(field_map, ticker_map):
+    eod = frame([row("eodhd", "AAPL.US", "totalRevenue", 1000.0)])
+    fmp = frame([row("fmp", "AAPL", "revenue", 1005.0)])
+    out = reconcile(eod, fmp, field_map, ticker_map, 0.01)
+    assert out["status"][0] == "agree"
+
+
+def test_large_difference_disagrees(field_map, ticker_map):
+    eod = frame([row("eodhd", "AAPL.US", "totalRevenue", 1000.0)])
+    fmp = frame([row("fmp", "AAPL", "revenue", 2000.0)])
+    out = reconcile(eod, fmp, field_map, ticker_map, 0.01)
+    assert out["status"][0] == "disagree"
+    # 1000 vs 2000: |1000-2000| / max(1000, 2000) = 1000 / 2000 = 0.5.
+    # Relative difference is measured against the larger magnitude (see
+    # module docstring / reconcile()'s rel_diff comment), which is also
+    # what the zero-handling tests below require -- so 0.5, not 1.0, is
+    # the value consistent with both the spec and the rest of this suite.
+    assert out["rel_diff"][0] == pytest.approx(0.5)
+
+
+def test_threshold_is_configurable(field_map, ticker_map):
+    eod = frame([row("eodhd", "AAPL.US", "totalRevenue", 1000.0)])
+    fmp = frame([row("fmp", "AAPL", "revenue", 1050.0)])
+    tight = reconcile(eod, fmp, field_map, ticker_map, 0.01)
+    loose = reconcile(eod, fmp, field_map, ticker_map, 0.10)
+    assert tight["status"][0] == "disagree"
+    assert loose["status"][0] == "agree"
+
+
+def test_eod_only_status(field_map, ticker_map):
+    eod = frame([row("eodhd", "AAPL.US", "shortLongTermDebt", 50.0)])
+    fmp = frame([])
+    out = reconcile(eod, fmp, field_map, ticker_map, 0.01)
+    assert out["status"][0] == "eod_only"
+    assert out["fmp_value"][0] is None
+
+
+def test_fmp_only_status(field_map, ticker_map):
+    eod = frame([])
+    fmp = frame([row("fmp", "AAPL", "totalEquity", 62.0)])
+    out = reconcile(eod, fmp, field_map, ticker_map, 0.01)
+    assert out["status"][0] == "fmp_only"
+    assert out["eod_value"][0] is None
+
+
+def test_rel_diff_null_when_only_one_vendor(field_map, ticker_map):
+    eod = frame([row("eodhd", "AAPL.US", "shortLongTermDebt", 50.0)])
+    out = reconcile(eod, frame([]), field_map, ticker_map, 0.01)
+    assert out["rel_diff"][0] is None
+
+
+def test_zero_versus_nonzero_does_not_divide_by_zero(field_map, ticker_map):
+    eod = frame([row("eodhd", "AAPL.US", "totalRevenue", 0.0)])
+    fmp = frame([row("fmp", "AAPL", "revenue", 100.0)])
+    out = reconcile(eod, fmp, field_map, ticker_map, 0.01)
+    assert out["status"][0] == "disagree"
+    assert out["rel_diff"][0] is not None
+
+
+def test_both_zero_agrees(field_map, ticker_map):
+    eod = frame([row("eodhd", "AAPL.US", "totalRevenue", 0.0)])
+    fmp = frame([row("fmp", "AAPL", "revenue", 0.0)])
+    out = reconcile(eod, fmp, field_map, ticker_map, 0.01)
+    assert out["status"][0] == "agree"
+
+
+def test_empty_inputs_return_empty_frame(field_map, ticker_map):
+    out = reconcile(frame([]), frame([]), field_map, ticker_map, 0.01)
+    assert out.height == 0
+    assert "status" in out.columns
+
+
+def test_coverage_summary_counts_by_field_and_status(field_map, ticker_map):
+    eod = frame([
+        row("eodhd", "AAPL.US", "totalRevenue", 100.0),
+        row("eodhd", "AAPL.US", "shortLongTermDebt", 50.0),
+    ])
+    fmp = frame([row("fmp", "AAPL", "revenue", 100.0)])
+    cov = summarize_coverage(reconcile(eod, fmp, field_map, ticker_map, 0.01))
+    assert "internal_name" in cov.columns
+    assert "status" in cov.columns
+    assert "n" in cov.columns
+    assert cov["n"].sum() == 2
+
+
+def test_disagreements_sorted_by_magnitude(field_map, ticker_map):
+    eod = frame([
+        row("eodhd", "AAPL.US", "totalRevenue", 1000.0),
+        row("eodhd", "AAPL.US", "totalRevenue", 1000.0, year=2022),
+    ])
+    fmp = frame([
+        row("fmp", "AAPL", "revenue", 1100.0),
+        row("fmp", "AAPL", "revenue", 5000.0, year=2022),
+    ])
+    top = summarize_disagreements(reconcile(eod, fmp, field_map, ticker_map, 0.01), top_n=10)
+    assert top.height == 2
+    assert top["rel_diff"][0] >= top["rel_diff"][1]
