@@ -5,12 +5,16 @@ and field from two independent sources, do they agree?
 """
 from __future__ import annotations
 
+import logging
+
 import polars as pl
 
 from investunity.mapping import FieldMap
 from investunity.normalize import LONG_SCHEMA
 from investunity.tickers import TickerMap
-from investunity.unify import GRAIN, prepare
+from investunity.unify import GRAIN, prepare, warn_on_collisions
+
+log = logging.getLogger(__name__)
 
 # Derived from unify.GRAIN rather than restated: the two must describe the
 # same company-period or a change to one silently stops matching the other.
@@ -35,6 +39,7 @@ def _side(df: pl.DataFrame, field_map: FieldMap, ticker_map: TickerMap, alias: s
     out = prepare(df, field_map, ticker_map)
     if out.height == 0:
         return pl.DataFrame(schema={**{k: RECONCILE_SCHEMA[k] for k in KEY}, alias: pl.Float64})
+    warn_on_collisions(out, KEY, log)
     return (
         out.group_by(KEY, maintain_order=True)
         .agg(pl.col("value").first().alias(alias))

@@ -318,3 +318,58 @@ def test_harmonize_handles_empty_frame(field_map, eodhd_long):
     out_nonempty = harmonize(eodhd_long, field_map)
     assert out_empty.height == 0
     assert out_empty.schema == out_nonempty.schema
+
+
+# --- collision counter: a genuine grain collision must be logged, loudly --
+
+def test_grain_collision_is_logged(field_map, ticker_map, caplog):
+    # AMD's real FY2022 quarter end dates. fiscal_period_for derives the
+    # quarter from the report end month, which assumes a quarter ends
+    # inside its own calendar quarter -- true for calendar-aligned filers,
+    # false for AMD's 52/53-week calendar. 2022-10-01 and 2022-12-31 both
+    # derive "Q4": four distinct periods go into unify(), and without this
+    # warning the December quarter would vanish with no trace.
+    empty = pl.DataFrame(schema=LONG_SCHEMA)
+    amd = long_frame(_quarter_rows(
+        "eodhd", "AMD.US", "totalRevenue",
+        [
+            ("2022-04-02", 1135.0),
+            ("2022-07-02", 1323.0),
+            ("2022-10-01", 1670.0),
+            ("2022-12-31", 1183.0),
+        ],
+    ))
+    with caplog.at_level(logging.WARNING, logger="investunity.unify"):
+        wide, _ = unify(amd, empty, field_map, ticker_map, ("eodhd", "fmp"))
+
+    # The collision is not fixed here -- only made visible. The December
+    # quarter is still collapsed into the October one.
+    assert wide.height == 3
+    assert "AMD.US" in caplog.text
+    assert "2022-10-01" in caplog.text
+    assert "2022-12-31" in caplog.text
+    assert caplog.records[0].levelname == "WARNING"
+
+
+def test_no_collision_warning_for_calendar_aligned_quarters(field_map, ticker_map, caplog):
+    # The regression guard that matters most: an ordinary calendar-aligned
+    # company must never trip this warning. A false positive on every
+    # normal filer would be worse than the silent discard it replaces.
+    eod = long_frame(_quarter_rows(
+        "eodhd", "AAPL.US", "totalRevenue",
+        [("2024-03-31", 1.0), ("2024-06-30", 2.0), ("2024-09-30", 3.0), ("2024-12-31", 4.0)],
+    ))
+    empty = pl.DataFrame(schema=LONG_SCHEMA)
+    with caplog.at_level(logging.WARNING, logger="investunity.unify"):
+        unify(eod, empty, field_map, ticker_map, ("eodhd", "fmp"))
+    assert "collision" not in caplog.text
+
+
+def test_no_collision_warning_when_vendors_agree_on_report_end_date(
+    eodhd_long, fmp_long, field_map, ticker_map, caplog
+):
+    # Two vendors reporting the same period with the same report_end_date
+    # is normal priority resolution, not a collision -- it must stay silent.
+    with caplog.at_level(logging.WARNING, logger="investunity.unify"):
+        unify(eodhd_long, fmp_long, field_map, ticker_map, ("eodhd", "fmp"))
+    assert "collision" not in caplog.text

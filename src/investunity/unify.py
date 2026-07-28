@@ -58,6 +58,56 @@ _WIDE_EMPTY_SCHEMA = {c: LONG_SCHEMA[c] for c in GRAIN} | {
 _LOG_SAMPLE = 10
 
 
+def warn_on_collisions(df: pl.DataFrame, key: list[str], logger: logging.Logger) -> None:
+    """Warn when a group_by(key).agg(...first()) is about to discard a row.
+
+    fiscal_period_for derives the quarter from the report end month, which
+    assumes a quarter ends inside its own calendar quarter. 52/53-week
+    filers, and companies that change their fiscal year end, break that
+    assumption -- e.g. AMD's FY2022 quarters end 2022-04-02, 2022-07-02,
+    2022-10-01 and 2022-12-31, and the last two both derive "Q4". Four
+    distinct periods go into unify()/reconcile()'s group_by(GRAIN +
+    ["internal_name"]).agg(pl.col("value").first()); three come out, and the
+    fourth is discarded with no counter, no log, no error -- unless this
+    runs first.
+
+    Only rows that share every column in `key` but *disagree* on
+    report_end_date are counted. Rows that agree on report_end_date are
+    ordinary vendor-priority resolution (EODHD and FMP routinely differ by
+    a day or two for the same real period) and must not be flagged --
+    flagging those would fire on every ordinary company and drown out the
+    real defect.
+
+    This does not fix the derivation (that needs the quarter keyed off
+    ordinal position within the fiscal year, a larger change, out of
+    scope here); it only turns the silent discard into a logged one.
+    """
+    collisions = (
+        df.group_by(key, maintain_order=True)
+        .agg(
+            pl.col("report_end_date").unique(maintain_order=True).alias("_dates"),
+            pl.col("report_end_date").first().alias("_winner"),
+        )
+        .filter(pl.col("_dates").list.len() > 1)
+    )
+    if collisions.height == 0:
+        return
+
+    examples = [
+        "{}/{}/{}/{}: {} -> kept {!r}".format(
+            row["ticker"], row["fiscal_year"], row["fiscal_period"], row["internal_name"],
+            sorted(row["_dates"]), row["_winner"],
+        )
+        for row in collisions.head(_LOG_SAMPLE).to_dicts()
+    ]
+    logger.warning(
+        "%d grain collision(s): row(s) sharing (%s) disagreed on "
+        "report_end_date -- distinct periods are being collapsed into one "
+        "row and the rest discarded (showing up to %d): %s",
+        collisions.height, ", ".join(key), _LOG_SAMPLE, "; ".join(examples),
+    )
+
+
 def harmonize(long_df: pl.DataFrame, field_map: FieldMap) -> pl.DataFrame:
     """Add internal_name; drop rows whose vendor field is not in the mapping.
 
@@ -194,6 +244,8 @@ def unify(
     ranked = harmonized.with_columns(
         pl.col("vendor").replace_strict(rank, default=99, return_dtype=pl.Int64).alias("_rank")
     ).sort("_rank", maintain_order=True)
+
+    warn_on_collisions(ranked, GRAIN + ["internal_name"], log)
 
     provenance = (
         ranked.group_by(GRAIN + ["internal_name"], maintain_order=True)

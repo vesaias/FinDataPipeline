@@ -1,3 +1,5 @@
+import logging
+
 import polars as pl
 import pytest
 
@@ -246,3 +248,59 @@ def test_summarize_fallback_empty_frame_returns_schema():
     assert set(by_vendor.columns) == {"source_vendor", "n"}
     assert by_field.height == 0
     assert set(by_field.columns) == {"internal_name", "source_vendor", "n"}
+
+
+# --- collision counter: a genuine grain collision must be logged, loudly --
+
+def test_grain_collision_is_logged(field_map, ticker_map, caplog):
+    # AMD's real FY2022 quarter end dates -- see unify.py's test of the
+    # same case for why 2022-10-01 and 2022-12-31 both derive "Q4".
+    # _side()'s group_by(KEY).agg(...first()) collapses them the same way
+    # unify()'s does, so it needs the same warning.
+    eod = frame([
+        row("eodhd", "AMD.US", "totalRevenue", 1135.0, year=2022,
+            period_level="quarterly", end_date="2022-04-02"),
+        row("eodhd", "AMD.US", "totalRevenue", 1323.0, year=2022,
+            period_level="quarterly", end_date="2022-07-02"),
+        row("eodhd", "AMD.US", "totalRevenue", 1670.0, year=2022,
+            period_level="quarterly", end_date="2022-10-01"),
+        row("eodhd", "AMD.US", "totalRevenue", 1183.0, year=2022,
+            period_level="quarterly", end_date="2022-12-31"),
+    ])
+    with caplog.at_level(logging.WARNING, logger="investunity.reconcile"):
+        out = reconcile(eod, frame([]), field_map, ticker_map, 0.01)
+
+    # Not fixed here -- only made visible. Three quarters come out, not four.
+    assert out.height == 3
+    assert "AMD.US" in caplog.text
+    assert "2022-10-01" in caplog.text
+    assert "2022-12-31" in caplog.text
+    assert caplog.records[0].levelname == "WARNING"
+
+
+def test_no_collision_warning_for_calendar_aligned_quarters_reconcile(field_map, ticker_map, caplog):
+    # Same regression guard as unify.py's version: an ordinary
+    # calendar-aligned company must never trip this warning.
+    eod = frame([
+        row("eodhd", "AAPL.US", "totalRevenue", 1.0, year=2024,
+            period_level="quarterly", end_date="2024-03-31"),
+        row("eodhd", "AAPL.US", "totalRevenue", 2.0, year=2024,
+            period_level="quarterly", end_date="2024-06-30"),
+        row("eodhd", "AAPL.US", "totalRevenue", 3.0, year=2024,
+            period_level="quarterly", end_date="2024-09-30"),
+        row("eodhd", "AAPL.US", "totalRevenue", 4.0, year=2024,
+            period_level="quarterly", end_date="2024-12-31"),
+    ])
+    with caplog.at_level(logging.WARNING, logger="investunity.reconcile"):
+        reconcile(eod, frame([]), field_map, ticker_map, 0.01)
+    assert "collision" not in caplog.text
+
+
+def test_no_collision_warning_when_vendors_agree_on_report_end_date_reconcile(field_map, ticker_map, caplog):
+    # Same period, same report_end_date, two vendors -- normal priority
+    # resolution, not a collision.
+    eod = frame([row("eodhd", "AAPL.US", "totalRevenue", 100.0)])
+    fmp = frame([row("fmp", "AAPL", "revenue", 100.0)])
+    with caplog.at_level(logging.WARNING, logger="investunity.reconcile"):
+        reconcile(eod, fmp, field_map, ticker_map, 0.01)
+    assert "collision" not in caplog.text
