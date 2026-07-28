@@ -1,0 +1,28 @@
+"""EODHD client. Fundamentals only -- see the scope constraint."""
+from __future__ import annotations
+
+from typing import Any
+
+from investunity.config import Settings
+from investunity.vendors.base import fetch_json
+
+ENDPOINTS: tuple[str, ...] = ("fundamentals",)
+
+
+def build_url(settings: Settings, endpoint: str, ticker: str) -> tuple[str, dict[str, Any]]:
+    if endpoint not in ENDPOINTS:
+        raise ValueError(f"unsupported EODHD endpoint {endpoint!r}")
+    url = f"{settings.eodhd_base_url}/{endpoint}/{ticker}"
+    params = {"api_token": settings.eodhd_api_token, "fmt": "json"}
+    return url, params
+
+
+def fetch_ticker(settings: Settings, ticker: str) -> dict[str, Any]:
+    """Fetch every supported endpoint for one ticker."""
+    out: dict[str, Any] = {}
+    for endpoint in ENDPOINTS:
+        url, params = build_url(settings, endpoint, ticker)
+        ok, payload, _ = fetch_json(url, params, settings)
+        if ok:
+            out[endpoint] = payload
+    return out
