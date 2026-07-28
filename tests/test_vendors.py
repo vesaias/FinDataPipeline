@@ -1,7 +1,7 @@
 import pytest
-from pathlib import Path
 from investunity.config import Settings
 from investunity.vendors import eodhd, fmp
+from investunity.vendors.base import _redact
 
 
 @pytest.fixture
@@ -50,6 +50,45 @@ def test_endpoints_are_fundamentals_only():
 def test_no_token_appears_in_url_itself(settings):
     url, _ = eodhd.build_url(settings, "fundamentals", "AAPL.US")
     assert "EOD_TOKEN" not in url
+
+
+def test_no_fmp_key_appears_in_url_itself(settings):
+    url, _ = fmp.build_url(settings, "income-statement", "AAPL")
+    assert "FMP_KEY" not in url
+
+
+def test_redact_api_token():
+    """Redact api_token parameter value while preserving other parameters."""
+    text = "Max retries exceeded with url: /api/fundamentals/AAPL.US?api_token=SECRET123&fmt=json (Caused by ...)"
+    redacted = _redact(text)
+    assert "SECRET123" not in redacted
+    assert "***" in redacted
+    assert "fmt=json" in redacted
+    assert "AAPL.US" in redacted
+
+
+def test_redact_apikey():
+    """Redact apikey parameter value."""
+    text = "Connection error: ?apikey=SECRET456&symbol=AAPL (error text)"
+    redacted = _redact(text)
+    assert "SECRET456" not in redacted
+    assert "apikey=***" in redacted
+    assert "symbol=AAPL" in redacted
+
+
+def test_redact_case_insensitive():
+    """Redact API_TOKEN in uppercase."""
+    text = "Error: ?API_TOKEN=SECRET789&fmt=json"
+    redacted = _redact(text)
+    assert "SECRET789" not in redacted
+    assert "API_TOKEN=***" in redacted
+
+
+def test_redact_no_parameters():
+    """Pass through strings with no query parameters unchanged."""
+    text = "Simple error message with no parameters"
+    redacted = _redact(text)
+    assert redacted == text
 
 
 def dataclass_replace(s: Settings, **kw) -> Settings:
