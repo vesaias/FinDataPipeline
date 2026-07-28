@@ -1,0 +1,20 @@
+[
+  {
+    "symbol": "AAPL",
+    "date": "2023-09-30",
+    "fiscalYear": "2023",
+    "period": "FY",
+    "revenue": 383285000000,
+    "costOfRevenue": 214137000000,
+    "netIncome": 96995000000
+  },
+  {
+    "symbol": "AAPL",
+    "date": "2022-09-30",
+    "fiscalYear": "2022",
+    "period": "FY",
+    "revenue": 394328000000,
+    "costOfRevenue": 223546000000,
+    "netIncome": 99803000000
+  }
+]

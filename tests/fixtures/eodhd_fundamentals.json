@@ -1,0 +1,29 @@
+{
+  "General": {"Code": "AAPL", "Name": "Apple Inc"},
+  "Financials": {
+    "Income_Statement": {
+      "yearly": {
+        "2023-09-30": {
+          "date": "2023-09-30",
+          "totalRevenue": "383285000000",
+          "costOfRevenue": "214137000000",
+          "netIncome": "96995000000"
+        },
+        "2022-09-30": {
+          "date": "2022-09-30",
+          "totalRevenue": "394328000000",
+          "costOfRevenue": "223546000000",
+          "netIncome": "99803000000"
+        }
+      }
+    },
+    "Cash_Flow": {
+      "yearly": {
+        "2023-09-30": {
+          "date": "2023-09-30",
+          "totalCashFromOperatingActivities": "110543000000"
+        }
+      }
+    }
+  }
+}
