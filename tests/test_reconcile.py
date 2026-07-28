@@ -2,15 +2,17 @@ import polars as pl
 import pytest
 
 from investunity.mapping import FieldMap, MappingRow
-from investunity.normalize import LONG_SCHEMA
+from investunity.normalize import LONG_SCHEMA, fiscal_period_for
 from investunity.reconcile import (
+    KEY,
+    RECONCILE_SCHEMA,
     reconcile,
     summarize_coverage,
     summarize_disagreements,
     summarize_fallback,
 )
 from investunity.tickers import TickerMap, TickerPair
-from investunity.unify import PROVENANCE_SCHEMA
+from investunity.unify import GRAIN, PROVENANCE_SCHEMA
 
 
 @pytest.fixture
@@ -27,10 +29,12 @@ def ticker_map():
     return TickerMap([TickerPair("AAPL.US", "AAPL", "Apple Inc")])
 
 
-def row(vendor, ticker, field, value, year=2023):
-    return {"ticker": ticker, "vendor": vendor, "period_level": "annual",
-            "fiscal_year": year, "report_end_date": f"{year}-09-30",
-            "field": field, "value": value}
+def row(vendor, ticker, field, value, year=2023, period_level="annual", end_date=None):
+    end_date = end_date or f"{year}-09-30"
+    return {"ticker": ticker, "vendor": vendor, "period_level": period_level,
+            "fiscal_year": year,
+            "fiscal_period": fiscal_period_for(period_level, end_date),
+            "report_end_date": end_date, "field": field, "value": value}
 
 
 def frame(rows):
@@ -147,7 +151,7 @@ def test_disagreements_sorted_by_magnitude(field_map, ticker_map):
 def _prov_row(ticker, internal_name, source_vendor, value=1.0, year=2023):
     return {
         "ticker": ticker, "period_level": "annual", "fiscal_year": year,
-        "internal_name": internal_name, "value": value,
+        "fiscal_period": "FY", "internal_name": internal_name, "value": value,
         "source_vendor": source_vendor, "report_end_date": f"{year}-09-30",
     }
 
@@ -175,6 +179,64 @@ def test_summarize_fallback_counts_by_vendor_and_field():
         ("equity", "fmp"): 1,
         ("revenue", "eodhd"): 2,
     }
+
+
+# --- C2: quarters must reconcile separately, annual must be unchanged -----
+
+
+def test_two_quarters_of_one_fiscal_year_reconcile_separately(field_map, ticker_map):
+    # Both quarters end in calendar 2024 and share (ticker, period_level,
+    # fiscal_year). Each must produce its own reconciliation row: collapsing
+    # them reported one quarter's agreement as if it covered the year.
+    eod = frame([
+        row("eodhd", "AAPL.US", "totalRevenue", 90753.0,
+            year=2024, period_level="quarterly", end_date="2024-03-30"),
+        row("eodhd", "AAPL.US", "totalRevenue", 85777.0,
+            year=2024, period_level="quarterly", end_date="2024-06-29"),
+    ])
+    fmp = frame([
+        row("fmp", "AAPL", "revenue", 90753.0,
+            year=2024, period_level="quarterly", end_date="2024-03-30"),
+        # A disagreement in Q2 only -- it must not be hidden by Q1 agreeing.
+        row("fmp", "AAPL", "revenue", 99999.0,
+            year=2024, period_level="quarterly", end_date="2024-06-29"),
+    ])
+    out = reconcile(eod, fmp, field_map, ticker_map, 0.01)
+
+    assert out.height == 2
+    assert out["fiscal_period"].to_list() == ["Q1", "Q2"]
+    assert out["status"].to_list() == ["agree", "disagree"]
+    assert out.select(KEY).n_unique() == out.height
+
+
+def test_annual_reconciliation_is_unchanged_by_fiscal_period(field_map, ticker_map):
+    eod = frame([
+        row("eodhd", "AAPL.US", "totalRevenue", 1000.0, year=2023),
+        row("eodhd", "AAPL.US", "totalRevenue", 900.0, year=2022),
+    ])
+    fmp = frame([
+        row("fmp", "AAPL", "revenue", 1000.0, year=2023),
+        row("fmp", "AAPL", "revenue", 2000.0, year=2022),
+    ])
+    out = reconcile(eod, fmp, field_map, ticker_map, 0.01)
+
+    assert out["fiscal_period"].unique().to_list() == ["FY"]
+    assert out.drop("fiscal_period").to_dicts() == [
+        {"ticker": "AAPL.US", "period_level": "annual", "fiscal_year": 2022,
+         "internal_name": "revenue", "eod_value": 900.0, "fmp_value": 2000.0,
+         "status": "disagree", "rel_diff": 0.55},
+        {"ticker": "AAPL.US", "period_level": "annual", "fiscal_year": 2023,
+         "internal_name": "revenue", "eod_value": 1000.0, "fmp_value": 1000.0,
+         "status": "agree", "rel_diff": 0.0},
+    ]
+
+
+def test_key_is_derived_from_the_unify_grain(field_map, ticker_map):
+    # I6: reconcile must not restate the grain. If unify.GRAIN changes and
+    # this module does not follow, the two stop describing the same period.
+    assert KEY == GRAIN + ["internal_name"]
+    for column in KEY:
+        assert column in RECONCILE_SCHEMA
 
 
 def test_summarize_fallback_empty_frame_returns_schema():

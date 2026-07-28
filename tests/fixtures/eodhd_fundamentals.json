@@ -22,6 +22,18 @@
           "totalRevenue": "85777000000",
           "costOfRevenue": "47180000000",
           "netIncome": "21448000000"
+        },
+        "2024-03-30": {
+          "date": "2024-03-30",
+          "totalRevenue": "90753000000",
+          "costOfRevenue": "48482000000",
+          "netIncome": "23636000000"
+        },
+        "2023-12-30": {
+          "date": "2023-12-30",
+          "totalRevenue": "119575000000",
+          "costOfRevenue": "64720000000",
+          "netIncome": "33916000000"
         }
       }
     },
@@ -31,6 +43,20 @@
           "date": "2023-09-30",
           "totalCashFromOperatingActivities": "110543000000",
           "netIncome": "90000000000"
+        }
+      },
+      "quarterly": {
+        "2024-06-29": {
+          "date": "2024-06-29",
+          "totalCashFromOperatingActivities": "28858000000"
+        },
+        "2024-03-30": {
+          "date": "2024-03-30",
+          "totalCashFromOperatingActivities": "22690000000"
+        },
+        "2023-12-30": {
+          "date": "2023-12-30",
+          "totalCashFromOperatingActivities": "39895000000"
         }
       }
     }

@@ -5,8 +5,8 @@ import pytest
 
 from investunity.mapping import FieldMap, MappingRow
 from investunity.tickers import TickerMap, TickerPair
-from investunity.unify import harmonize, unify
-from investunity.normalize import LONG_SCHEMA
+from investunity.unify import GRAIN, harmonize, unify
+from investunity.normalize import LONG_SCHEMA, fiscal_period_for
 
 
 @pytest.fixture
@@ -24,7 +24,18 @@ def ticker_map():
 
 
 def long_frame(rows):
-    return pl.DataFrame(rows, schema=LONG_SCHEMA)
+    """Build a long-form frame, deriving fiscal_period the way normalize does.
+
+    Tests state the interesting columns and let fiscal_period follow from
+    period_level and report_end_date, exactly as both normalizers do -- a
+    test that hand-typed it could disagree with production and still pass.
+    """
+    filled = [
+        {**r, "fiscal_period": r.get("fiscal_period")
+         or fiscal_period_for(r["period_level"], r["report_end_date"])}
+        for r in rows
+    ]
+    return pl.DataFrame(filled, schema=LONG_SCHEMA)
 
 
 @pytest.fixture
@@ -156,6 +167,31 @@ def test_null_value_from_priority_vendor_does_not_beat_real_fallback(field_map, 
     assert rev["source_vendor"][0] == "fmp"
 
 
+# --- I1: the unmapped-field drop must be counted, not silent --------------
+
+
+def test_harmonize_logs_the_fields_it_drops(eodhd_long, field_map, caplog):
+    with caplog.at_level(logging.INFO, logger="investunity.unify"):
+        harmonize(eodhd_long, field_map)
+    assert "dropped_unmapped=1" in caplog.text
+    # The vendor field name must be named, so a mapping.csv typo or a vendor
+    # rename is diagnosable from the log alone.
+    assert "eodhd:unmappedThing" in caplog.text
+
+
+def test_harmonize_is_silent_when_nothing_is_dropped(fmp_long, field_map, caplog):
+    with caplog.at_level(logging.INFO, logger="investunity.unify"):
+        harmonize(fmp_long, field_map)
+    assert "dropped_unmapped" not in caplog.text
+
+
+def test_unify_reports_dropped_fields_through_prepare(eodhd_long, fmp_long, field_map,
+                                                      ticker_map, caplog):
+    with caplog.at_level(logging.INFO, logger="investunity.unify"):
+        unify(eodhd_long, fmp_long, field_map, ticker_map, ("eodhd", "fmp"))
+    assert "dropped_unmapped=1" in caplog.text
+
+
 # --- Finding 3: an unmapped FMP ticker must be logged, not silent ---------
 
 def test_unmapped_fmp_ticker_is_logged(field_map, ticker_map, caplog):
@@ -175,6 +211,103 @@ def test_internal_name_colliding_with_grain_column_raises(ticker_map):
     bad_map = FieldMap([MappingRow("ticker", "someEodField", "someFmpField")])
     with pytest.raises(ValueError, match="ticker"):
         unify(empty, empty, bad_map, ticker_map, ("eodhd", "fmp"))
+
+
+# --- C2: quarters of one fiscal year must not collapse into one row -------
+
+
+def _quarter_rows(vendor, ticker, eod_field, end_dates_and_values):
+    return [
+        {"ticker": ticker, "vendor": vendor, "period_level": "quarterly",
+         "fiscal_year": int(end_date[:4]), "report_end_date": end_date,
+         "field": eod_field, "value": value}
+        for end_date, value in end_dates_and_values
+    ]
+
+
+def test_two_quarters_of_one_fiscal_year_survive_as_separate_rows(field_map, ticker_map):
+    # Both quarters end in calendar 2024 and are therefore the same
+    # (ticker, period_level, fiscal_year). With fiscal_year as the only
+    # period discriminator the group_by kept one and silently discarded the
+    # other; both must now survive, carrying their own values.
+    eod = long_frame(_quarter_rows(
+        "eodhd", "AAPL.US", "totalRevenue",
+        [("2024-03-30", 90753.0), ("2024-06-29", 85777.0)],
+    ))
+    fmp = long_frame(_quarter_rows(
+        "fmp", "AAPL", "revenue",
+        [("2024-03-30", 90753.0), ("2024-06-29", 85777.0)],
+    ))
+    wide, prov = unify(eod, fmp, field_map, ticker_map, ("eodhd", "fmp"))
+
+    assert wide.height == 2
+    assert wide["fiscal_period"].to_list() == ["Q1", "Q2"]
+    assert wide["revenue"].to_list() == [90753.0, 85777.0]
+
+    # And the grain really is unique now, not merely wider.
+    assert wide.select(GRAIN).n_unique() == wide.height
+    assert prov.select(GRAIN + ["internal_name"]).n_unique() == prov.height
+
+
+def test_all_four_quarters_of_one_year_survive(field_map, ticker_map):
+    eod = long_frame(_quarter_rows(
+        "eodhd", "AAPL.US", "totalRevenue",
+        [("2024-03-31", 1.0), ("2024-06-30", 2.0), ("2024-09-30", 3.0), ("2024-12-31", 4.0)],
+    ))
+    wide, _ = unify(eod, pl.DataFrame(schema=LONG_SCHEMA), field_map, ticker_map, ("eodhd", "fmp"))
+    assert wide.height == 4
+    assert wide["fiscal_period"].to_list() == ["Q1", "Q2", "Q3", "Q4"]
+    assert wide["revenue"].to_list() == [1.0, 2.0, 3.0, 4.0]
+
+
+def test_quarters_pair_across_vendors_despite_differing_vendor_labels(field_map, ticker_map):
+    # Apple's fiscal year starts in October, so FMP calls the quarter ending
+    # 2024-06-29 "Q3" while EODHD supplies no label at all. fiscal_period is
+    # derived from the end month on both sides precisely so the same real
+    # period still pairs up: one row, both vendors' fields present.
+    eod = long_frame(_quarter_rows("eodhd", "AAPL.US", "totalRevenue", [("2024-06-29", 85777.0)]))
+    fmp = long_frame(_quarter_rows("fmp", "AAPL", "totalEquity", [("2024-06-30", 66708.0)]))
+    wide, _ = unify(eod, fmp, field_map, ticker_map, ("eodhd", "fmp"))
+    assert wide.height == 1
+    assert wide["fiscal_period"][0] == "Q2"
+    assert wide["revenue"][0] == 85777.0
+    assert wide["equity"][0] == 66708.0
+
+
+def test_annual_behaviour_is_unchanged_by_fiscal_period(field_map, ticker_map):
+    # Annual rows all carry the same constant fiscal_period, so adding it to
+    # the grain cannot change how they group. Two fiscal years in, two rows
+    # out, each still merging both vendors -- and dropping the new column
+    # reproduces the pre-change table exactly.
+    eod = long_frame([
+        {"ticker": "AAPL.US", "vendor": "eodhd", "period_level": "annual",
+         "fiscal_year": 2023, "report_end_date": "2023-09-30",
+         "field": "totalRevenue", "value": 383285.0},
+        {"ticker": "AAPL.US", "vendor": "eodhd", "period_level": "annual",
+         "fiscal_year": 2022, "report_end_date": "2022-09-30",
+         "field": "totalRevenue", "value": 394328.0},
+    ])
+    fmp = long_frame([
+        {"ticker": "AAPL", "vendor": "fmp", "period_level": "annual",
+         "fiscal_year": 2023, "report_end_date": "2023-09-30",
+         "field": "totalEquity", "value": 62146.0},
+        {"ticker": "AAPL", "vendor": "fmp", "period_level": "annual",
+         "fiscal_year": 2022, "report_end_date": "2022-09-30",
+         "field": "totalEquity", "value": 50672.0},
+    ])
+    wide, prov = unify(eod, fmp, field_map, ticker_map, ("eodhd", "fmp"))
+
+    assert wide["fiscal_period"].unique().to_list() == ["FY"]
+    legacy = wide.drop("fiscal_period")
+    assert legacy.columns == ["ticker", "period_level", "fiscal_year", "report_end_date",
+                              "revenue", "equity"]
+    assert legacy.to_dicts() == [
+        {"ticker": "AAPL.US", "period_level": "annual", "fiscal_year": 2022,
+         "report_end_date": "2022-09-30", "revenue": 394328.0, "equity": 50672.0},
+        {"ticker": "AAPL.US", "period_level": "annual", "fiscal_year": 2023,
+         "report_end_date": "2023-09-30", "revenue": 383285.0, "equity": 62146.0},
+    ]
+    assert prov["fiscal_period"].unique().to_list() == ["FY"]
 
 
 # --- Finding 7: harmonize's empty-frame branch, exercised directly --------

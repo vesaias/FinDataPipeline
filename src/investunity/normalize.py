@@ -19,10 +19,46 @@ LONG_SCHEMA: dict[str, Any] = {
     "vendor": pl.Utf8,
     "period_level": pl.Utf8,
     "fiscal_year": pl.Int32,
+    "fiscal_period": pl.Utf8,
     "report_end_date": pl.Utf8,
     "field": pl.Utf8,
     "value": pl.Float64,
 }
+
+# fiscal_period discriminates the four quarters of one fiscal_year.
+#
+# Without it, (ticker, period_level, fiscal_year) is not unique for quarterly
+# data -- Q1..Q4 of one year share it and differ only by report_end_date,
+# which the cross-vendor grain deliberately excludes. Everything downstream
+# that groups on the grain would then keep one quarter and silently drop
+# three. Annual rows all carry the single constant ANNUAL_PERIOD, so adding
+# this column leaves annual behaviour exactly as it was.
+ANNUAL_PERIOD = "FY"
+QUARTER_PERIODS = ("Q1", "Q2", "Q3", "Q4")
+VALID_PERIODS = frozenset((ANNUAL_PERIOD, *QUARTER_PERIODS))
+
+
+def fiscal_period_for(period_level: str, report_end_date: str) -> str:
+    """The fiscal_period label for one period, derived from its end date.
+
+    Derived from the report end month for *both* vendors, never from a
+    vendor-supplied period label -- for exactly the reason fiscal_year is
+    (see the long comment in normalize_fmp). fiscal_period is half of the
+    cross-vendor join key, so the two vendors must agree on it or the same
+    real period never pairs up. FMP labels Apple's quarter ending
+    2024-06-29 "Q3" because Apple's fiscal year starts in October; EODHD
+    supplies no label at all. Deriving both from the month yields "Q2" on
+    both sides: not what Apple calls that quarter, but consistent, which is
+    what a join key has to be. The vendor-faithful label is still available
+    on the record itself; it is just not what the grain is keyed on.
+
+    Robust to the day-or-two end-date drift between vendors that the grain
+    already tolerates, since only the month is consulted.
+    """
+    if period_level == "annual":
+        return ANNUAL_PERIOD
+    month = int(report_end_date[5:7])
+    return QUARTER_PERIODS[(month - 1) // 3]
 
 # Keys that describe the period rather than report a fact. This also
 # includes every key tried as a date *source* (see _EODHD_DATE_KEYS and
@@ -63,6 +99,17 @@ def _first_valid_date(record: dict, keys: tuple[str, ...]) -> str | None:
     return None
 
 
+def _fact_count(record: dict) -> int:
+    """How many facts a record would have contributed had it been usable.
+
+    Drop counters are denominated in *facts*, not records: dropping one
+    record for an unparseable date loses every field it carried, and
+    reporting that as "1" would understate the loss by however wide the
+    record was. Metadata keys never become facts, so they are not counted.
+    """
+    return sum(1 for key in record if key not in _METADATA_KEYS)
+
+
 def normalize_eodhd(payload: dict, ticker: str) -> pl.DataFrame:
     """Flatten an EODHD fundamentals payload into long form."""
     financials = (payload or {}).get("Financials") or {}
@@ -86,12 +133,13 @@ def normalize_eodhd(payload: dict, ticker: str) -> pl.DataFrame:
                     continue
                 end_date = _first_valid_date(record, _EODHD_DATE_KEYS) or to_date(raw_date)
                 if end_date is None:
-                    counters["bad_date"] += 1
+                    counters["bad_date"] += _fact_count(record)
                     continue
                 # fiscal_year is derived from report_end_date only -- see the
                 # longer explanation in normalize_fmp, which is where a
                 # vendor-supplied year label was actually being used before.
                 year = int(end_date[:4])
+                period = fiscal_period_for(period_level, end_date)
                 for field, raw_value in record.items():
                     if field in _METADATA_KEYS:
                         continue
@@ -115,11 +163,14 @@ def normalize_eodhd(payload: dict, ticker: str) -> pl.DataFrame:
                         "vendor": "eodhd",
                         "period_level": period_level,
                         "fiscal_year": year,
+                        "fiscal_period": period,
                         "report_end_date": end_date,
                         "field": field,
                         "value": value,
                     })
 
+    # dropped_non_dict counts records rather than facts: a record that is not
+    # a dict has no fields to count.
     log.info(
         "normalize_eodhd(%s): emitted=%d dropped_bad_date=%d dropped_non_dict=%d "
         "dropped_bad_value=%d deduped_collisions=%d",
@@ -132,7 +183,7 @@ def normalize_eodhd(payload: dict, ticker: str) -> pl.DataFrame:
 def normalize_fmp(payload: list, ticker: str) -> pl.DataFrame:
     """Flatten one FMP statement response into long form."""
     rows: list[dict] = []
-    counters = {"bad_date": 0, "non_dict": 0, "bad_value": 0}
+    counters = {"bad_date": 0, "non_dict": 0, "bad_value": 0, "bad_period": 0}
 
     for record in payload or []:
         if not isinstance(record, dict):
@@ -140,14 +191,29 @@ def normalize_fmp(payload: list, ticker: str) -> pl.DataFrame:
             continue
         end_date = _first_valid_date(record, _FMP_DATE_KEYS)
         if end_date is None:
-            counters["bad_date"] += 1
+            counters["bad_date"] += _fact_count(record)
             continue
-        period = str(record.get("period") or "FY").upper()
-        period_level = "annual" if period == "FY" else "quarterly"
+        # FMP's "period" tells us the *level* (annual vs quarterly) directly.
+        # Requesting quarterly data makes labels other than FY/Q1-Q4 reachable
+        # -- "TTM" most notably, a trailing-twelve-month roll-up that is
+        # neither an annual nor a quarterly period and would corrupt the grain
+        # if it were forced into either. Anything unrecognised is skipped and
+        # counted rather than guessed at.
+        vendor_period = str(record.get("period") or ANNUAL_PERIOD).upper()
+        if vendor_period not in VALID_PERIODS:
+            counters["bad_period"] += _fact_count(record)
+            log.debug(
+                "normalize_fmp(%s): skipping %s record for %s -- period is "
+                "neither %s nor one of %s",
+                ticker, vendor_period, end_date, ANNUAL_PERIOD, list(QUARTER_PERIODS),
+            )
+            continue
+        period_level = "annual" if vendor_period == ANNUAL_PERIOD else "quarterly"
+        period = fiscal_period_for(period_level, end_date)
         # fiscal_year is derived from report_end_date for both vendors, never
         # from a vendor-supplied label (FMP's "fiscalYear", EODHD has no
-        # equivalent). A later task joins EODHD and FMP rows on
-        # (ticker, period_level, fiscal_year, internal_name), deliberately
+        # equivalent). unify/reconcile join EODHD and FMP rows on
+        # (ticker, period_level, fiscal_year, fiscal_period, internal_name),
         # excluding report_end_date because the two vendors' end dates can
         # differ by a day or two. For a company with an off-calendar fiscal
         # year end, this date-derived label may not match what the vendor
@@ -167,13 +233,16 @@ def normalize_fmp(payload: list, ticker: str) -> pl.DataFrame:
                 "vendor": "fmp",
                 "period_level": period_level,
                 "fiscal_year": year,
+                "fiscal_period": period,
                 "report_end_date": end_date,
                 "field": field,
                 "value": value,
             })
 
     log.info(
-        "normalize_fmp(%s): emitted=%d dropped_bad_date=%d dropped_non_dict=%d dropped_bad_value=%d",
-        ticker, len(rows), counters["bad_date"], counters["non_dict"], counters["bad_value"],
+        "normalize_fmp(%s): emitted=%d dropped_bad_date=%d dropped_non_dict=%d "
+        "dropped_bad_value=%d dropped_bad_period=%d",
+        ticker, len(rows), counters["bad_date"], counters["non_dict"],
+        counters["bad_value"], counters["bad_period"],
     )
     return _rows_to_frame(rows)

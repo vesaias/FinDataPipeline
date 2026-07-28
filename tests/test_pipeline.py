@@ -171,10 +171,12 @@ def test_run_unify_writes_silver_and_provenance(settings, eodhd_payload, fmp_pay
     silver = pl.read_parquet(settings.output_dir / "silver.parquet")
     provenance = pl.read_parquet(settings.output_dir / "provenance.parquet")
 
-    # One row per (ticker, period_level, fiscal_year): annual 2023, annual
-    # 2022, quarterly 2024 -- the FMP ticker "AAPL" must have unified onto
-    # the EODHD form "AAPL.US" for these to merge instead of duplicating.
-    assert silver.height == 3
+    # One row per (ticker, period_level, fiscal_year, fiscal_period):
+    # annual FY2023, annual FY2022, and the three quarters in the fixtures
+    # (2023-12-30 -> 2023/Q4, 2024-03-30 -> 2024/Q1, 2024-06-29 -> 2024/Q2).
+    # The FMP ticker "AAPL" must have unified onto the EODHD form "AAPL.US"
+    # for these to merge instead of duplicating.
+    assert silver.height == 5
     assert silver["ticker"].unique().to_list() == ["AAPL.US"]
     assert "revenue" in silver.columns
 
@@ -182,6 +184,14 @@ def test_run_unify_writes_silver_and_provenance(settings, eodhd_payload, fmp_pay
         (pl.col("period_level") == "annual") & (pl.col("fiscal_year") == 2023)
     )
     assert rev_2023["revenue"][0] == 383285000000.0
+
+    # The two quarters that share fiscal_year 2024 must both survive. Before
+    # fiscal_period joined the grain they collapsed into a single row.
+    q_2024 = silver.filter(
+        (pl.col("period_level") == "quarterly") & (pl.col("fiscal_year") == 2024)
+    ).sort("fiscal_period")
+    assert q_2024["fiscal_period"].to_list() == ["Q1", "Q2"]
+    assert q_2024["revenue"].to_list() == [90753000000.0, 85777000000.0]
 
     assert provenance.height > 0
     assert set(provenance["source_vendor"].unique().to_list()) <= {"eodhd", "fmp"}

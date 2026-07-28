@@ -21,9 +21,14 @@ log = logging.getLogger(__name__)
 # end dates for the same period can differ by a day or two (e.g. EODHD's
 # 2023-09-30 vs FMP's 2023-09-29 for the same fiscal year), and keying on it
 # would split what should be one unified company-period into two rows, each
-# missing the other vendor's fields. Task 8's reconcile module joins on
-# exactly this grain.
-GRAIN = ["ticker", "period_level", "fiscal_year"]
+# missing the other vendor's fields. reconcile.KEY is derived from this list
+# rather than restating it, so the two can never drift apart.
+#
+# fiscal_period is what makes the grain unique. Excluding report_end_date
+# without it left Q1..Q4 of one fiscal_year indistinguishable, and the
+# group_by below kept one quarter and discarded the other three in silence.
+# It is constant ("FY") for annual rows, so it changes nothing there.
+GRAIN = ["ticker", "period_level", "fiscal_year", "fiscal_period"]
 
 # internal_name values that would collide with a grain (or grain-adjacent)
 # column name when unify() pivots facts into the wide table.
@@ -37,6 +42,7 @@ PROVENANCE_SCHEMA = {
     "ticker": pl.Utf8,
     "period_level": pl.Utf8,
     "fiscal_year": pl.Int32,
+    "fiscal_period": pl.Utf8,
     "internal_name": pl.Utf8,
     "value": pl.Float64,
     "source_vendor": pl.Utf8,
@@ -48,8 +54,21 @@ _WIDE_EMPTY_SCHEMA = {c: LONG_SCHEMA[c] for c in GRAIN} | {
 }
 
 
+# How many distinct names to name in a "dropped" log line before truncating.
+_LOG_SAMPLE = 10
+
+
 def harmonize(long_df: pl.DataFrame, field_map: FieldMap) -> pl.DataFrame:
-    """Add internal_name; drop rows whose vendor field is not in the mapping."""
+    """Add internal_name; drop rows whose vendor field is not in the mapping.
+
+    This inner join is the largest data-discarding operation in the project:
+    a real vendor payload carries several hundred fields against a mapping of
+    a few dozen, and a vendor renaming a field -- or a typo in mapping.csv --
+    makes a column vanish from the unified table. That is precisely the class
+    of silent loss this project exists to expose, so the drop is counted and
+    the vendor field names are named, the same way normalize() reports what
+    it drops and canonical_ticker() reports unmapped tickers.
+    """
     if long_df.height == 0:
         return long_df.with_columns(pl.lit(None, dtype=pl.Utf8).alias("internal_name"))
 
@@ -62,7 +81,22 @@ def harmonize(long_df: pl.DataFrame, field_map: FieldMap) -> pl.DataFrame:
         ],
         schema={"vendor": pl.Utf8, "field": pl.Utf8, "internal_name": pl.Utf8},
     )
-    return long_df.join(lookup, on=["vendor", "field"], how="inner")
+    mapped = long_df.join(lookup, on=["vendor", "field"], how="inner")
+
+    dropped = long_df.height - mapped.height
+    if dropped:
+        unmapped = sorted(
+            long_df.join(lookup, on=["vendor", "field"], how="anti")
+            .select(pl.concat_str("vendor", pl.lit(":"), "field").alias("vf"))["vf"]
+            .unique()
+            .to_list()
+        )
+        log.info(
+            "harmonize: dropped_unmapped=%d row(s) across %d vendor field(s) "
+            "with no mapping.csv entry (showing up to %d): %s",
+            dropped, len(unmapped), _LOG_SAMPLE, ", ".join(unmapped[:_LOG_SAMPLE]),
+        )
+    return mapped
 
 
 def canonical_ticker(df: pl.DataFrame, ticker_map: TickerMap) -> pl.DataFrame:
@@ -90,7 +124,7 @@ def canonical_ticker(df: pl.DataFrame, ticker_map: TickerMap) -> pl.DataFrame:
             "%d FMP ticker(s) had no entry in the ticker map and passed through "
             "unchanged, so they will not unify with an EODHD counterpart: %s",
             len(unmapped),
-            ", ".join(unmapped[:10]),
+            ", ".join(unmapped[:_LOG_SAMPLE]),
         )
 
     return df.with_columns(
@@ -99,6 +133,25 @@ def canonical_ticker(df: pl.DataFrame, ticker_map: TickerMap) -> pl.DataFrame:
         .otherwise(pl.col("ticker"))
         .alias("ticker")
     )
+
+
+def prepare(long_df: pl.DataFrame, field_map: FieldMap, ticker_map: TickerMap) -> pl.DataFrame:
+    """Long-form vendor rows, ready to be keyed on the grain.
+
+    Canonicalise the ticker, attach internal_name, then drop null values.
+    unify() and reconcile() both need exactly this and previously each
+    carried its own copy, comment included.
+
+    The null filter matters to both: a null value from the priority vendor
+    must not beat a real value from the fallback vendor in unify(), and must
+    not be reported as that vendor "having" a fact in reconcile(). normalize()
+    never emits a null value today, but LONG_SCHEMA permits one and neither
+    caller should rely on that silently.
+    """
+    harmonized = harmonize(
+        canonical_ticker(long_df.select(list(LONG_SCHEMA)), ticker_map), field_map
+    )
+    return harmonized.filter(pl.col("value").is_not_null())
 
 
 def unify(
@@ -125,15 +178,7 @@ def unify(
         )
 
     combined = pl.concat([f.select(list(LONG_SCHEMA)) for f in frames])
-    combined = canonical_ticker(combined, ticker_map)
-    harmonized = harmonize(combined, field_map)
-
-    # A null value from the priority vendor must not beat a real value from
-    # the fallback vendor. normalize() never emits a null value today, but
-    # LONG_SCHEMA permits one and nothing here should rely on that silently
-    # -- so drop null values before ranking, leaving only real values to
-    # compete for each fact.
-    harmonized = harmonized.filter(pl.col("value").is_not_null())
+    harmonized = prepare(combined, field_map, ticker_map)
 
     if harmonized.height == 0:
         return (

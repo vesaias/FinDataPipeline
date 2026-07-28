@@ -25,5 +25,32 @@
     "revenue": 85777000000,
     "costOfRevenue": 47180000000,
     "netIncome": 21448000000
+  },
+  {
+    "symbol": "AAPL",
+    "date": "2024-03-30",
+    "fiscalYear": "2024",
+    "period": "Q2",
+    "revenue": 90753000000,
+    "costOfRevenue": 48482000000,
+    "netIncome": 23636000000
+  },
+  {
+    "symbol": "AAPL",
+    "date": "2023-12-30",
+    "fiscalYear": "2024",
+    "period": "Q1",
+    "revenue": 119575000000,
+    "costOfRevenue": 64720000000,
+    "netIncome": 33916000000
+  },
+  {
+    "symbol": "AAPL",
+    "date": "2024-06-29",
+    "fiscalYear": "2024",
+    "period": "TTM",
+    "revenue": 385603000000,
+    "costOfRevenue": 210352000000,
+    "netIncome": 101956000000
   }
 ]
