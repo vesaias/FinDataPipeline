@@ -46,12 +46,29 @@ def load_ticker_map(path: Path) -> TickerMap:
     text = Path(path).read_text(encoding="utf-8-sig", errors="ignore")
     reader = csv.DictReader(io.StringIO(text))
     pairs = []
+    seen_eod = set()
+    seen_fmp = set()
     for r in reader:
         eod = (r.get("eodhd_ticker") or "").strip()
         fmp = (r.get("fmp_ticker") or "").strip()
         if not eod and not fmp:
             continue
+
+        # Validate no duplicate eodhd_ticker (blanks are exempt)
+        if eod:
+            if eod in seen_eod:
+                raise ValueError(f"duplicate eodhd_ticker: {eod!r}")
+            seen_eod.add(eod)
+
+        # Validate no duplicate fmp_ticker (blanks are exempt)
+        if fmp:
+            if fmp in seen_fmp:
+                raise ValueError(f"duplicate fmp_ticker: {fmp!r}")
+            seen_fmp.add(fmp)
+
         pairs.append(TickerPair(eod, fmp, (r.get("name") or "").strip()))
+    if not pairs:
+        raise ValueError(f"no ticker rows found in {path}")
     return TickerMap(pairs)
 
 
@@ -60,18 +77,32 @@ def match_by_name(
     right: list[str],
     threshold: int,
 ) -> list[tuple[str, str, float]]:
-    """Fuzzy-match company names, best right-hand candidate per left name.
+    """Fuzzy-match company names, one-to-one, best pairs first.
 
     Used only when the ticker file has no entry -- a fallback, not the
-    primary path, because name matching is inherently uncertain.
+    primary path, because name matching is inherently uncertain. Each left
+    name and each right name is claimed by at most one pair: letting two
+    distinct companies collapse onto the same match would be the worst
+    outcome this function could produce.
     """
-    out: list[tuple[str, str, float]] = []
+    candidates: list[tuple[str, str, float]] = []
     for a in left:
-        best: tuple[str, float] | None = None
         for b in right:
             score = fuzz.token_sort_ratio(a, b)
-            if score >= threshold and (best is None or score > best[1]):
-                best = (b, score)
-        if best is not None:
-            out.append((a, best[0], best[1]))
+            if score >= threshold:
+                candidates.append((a, b, score))
+
+    # Highest score first; ties broken by left name then right name so the
+    # result never depends on input ordering.
+    candidates.sort(key=lambda c: (-c[2], c[0], c[1]))
+
+    used_left: set[str] = set()
+    used_right: set[str] = set()
+    out: list[tuple[str, str, float]] = []
+    for a, b, score in candidates:
+        if a in used_left or b in used_right:
+            continue
+        used_left.add(a)
+        used_right.add(b)
+        out.append((a, b, score))
     return out
