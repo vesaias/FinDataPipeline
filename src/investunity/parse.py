@@ -29,7 +29,7 @@ def to_date(s: Any) -> str | None:
         return s.isoformat()
     if not isinstance(s, str):
         return None
-    t = s.strip().replace("T00:00:00", "")
+    t = s.strip().replace("T", " ")
     for fmt in _DATE_FORMATS:
         try:
             return dt.datetime.strptime(t[:19], fmt).date().isoformat()

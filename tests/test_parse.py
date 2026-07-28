@@ -10,6 +10,7 @@ def test_float_passthrough():
 def test_float_european_decimal_comma():
     assert to_float("1.234,56") == 1234.56
     assert to_float("1234,56") == 1234.56
+    assert to_float("-1.234,56") == -1234.56
 
 
 def test_float_us_thousands_separator():
@@ -27,6 +28,8 @@ def test_float_rejects_junk():
     assert to_float(None) is None
     assert to_float("n/a") is None
     assert to_float([1]) is None
+    assert to_float(True) is None
+    assert to_float(False) is None
 
 
 def test_date_iso_passthrough():
@@ -36,6 +39,7 @@ def test_date_iso_passthrough():
 def test_date_strips_time():
     assert to_date("2024-03-31T00:00:00") == "2024-03-31"
     assert to_date("2024-03-31 12:34:56") == "2024-03-31"
+    assert to_date("2024-03-31T14:22:10") == "2024-03-31"
 
 
 def test_date_slash_format():
@@ -59,5 +63,8 @@ def test_date_never_invents_precision():
 def test_int_basics():
     assert to_int("42") == 42
     assert to_int(42.9) == 42
+    assert to_int(-2.9) == -2
     assert to_int("") is None
     assert to_int(None) is None
+    assert to_int(True) is None
+    assert to_int(False) is None
