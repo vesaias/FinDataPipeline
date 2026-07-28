@@ -304,3 +304,44 @@ def test_no_collision_warning_when_vendors_agree_on_report_end_date_reconcile(fi
     with caplog.at_level(logging.WARNING, logger="investunity.reconcile"):
         reconcile(eod, fmp, field_map, ticker_map, 0.01)
     assert "collision" not in caplog.text
+
+
+# --- F1: reconcile.py shares warn_on_collisions with unify.py -- same fix --
+
+
+def test_no_warning_for_cross_vendor_drift_one_day_apart_reconcile(field_map, ticker_map, caplog):
+    # EODHD and FMP one day apart for the same period is ordinary drift, not
+    # a collision, whether observed in unify()'s combined frame or here in
+    # reconcile()'s two independent per-vendor calls.
+    eod = frame([row("eodhd", "AAPL.US", "totalRevenue", 383285.0, end_date="2023-09-30")])
+    fmp = frame([row("fmp", "AAPL", "revenue", 383285.0, end_date="2023-09-29")])
+    with caplog.at_level(logging.WARNING, logger="investunity.reconcile"):
+        reconcile(eod, fmp, field_map, ticker_map, 0.01)
+    assert "collision" not in caplog.text
+
+
+def test_single_vendor_collision_alongside_cross_vendor_drift_reconcile(field_map, ticker_map, caplog):
+    # AMD's real FY2022 quarters give EODHD a genuine same-vendor collision
+    # on Q4, in the same reconcile() call as an ordinary AAPL annual figure
+    # that drifts a day across vendors. Only the real collision may be
+    # reported; the drifting pair must not appear in the warning.
+    eod = frame([
+        row("eodhd", "AMD.US", "totalRevenue", 1135.0, year=2022,
+            period_level="quarterly", end_date="2022-04-02"),
+        row("eodhd", "AMD.US", "totalRevenue", 1323.0, year=2022,
+            period_level="quarterly", end_date="2022-07-02"),
+        row("eodhd", "AMD.US", "totalRevenue", 1670.0, year=2022,
+            period_level="quarterly", end_date="2022-10-01"),
+        row("eodhd", "AMD.US", "totalRevenue", 1183.0, year=2022,
+            period_level="quarterly", end_date="2022-12-31"),
+        row("eodhd", "AAPL.US", "totalRevenue", 383285.0, end_date="2023-09-30"),
+    ])
+    fmp = frame([row("fmp", "AAPL", "revenue", 383285.0, end_date="2023-09-29")])
+    with caplog.at_level(logging.WARNING, logger="investunity.reconcile"):
+        reconcile(eod, fmp, field_map, ticker_map, 0.01)
+
+    assert "AMD.US" in caplog.text
+    assert "2022-10-01" in caplog.text
+    assert "2022-12-31" in caplog.text
+    assert "2023-09-29" not in caplog.text
+    assert "AAPL.US" not in caplog.text

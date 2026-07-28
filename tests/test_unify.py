@@ -373,3 +373,81 @@ def test_no_collision_warning_when_vendors_agree_on_report_end_date(
     with caplog.at_level(logging.WARNING, logger="investunity.unify"):
         unify(eodhd_long, fmp_long, field_map, ticker_map, ("eodhd", "fmp"))
     assert "collision" not in caplog.text
+
+
+# --- F1: warn_on_collisions must evaluate collisions per vendor, not on ----
+# --- the combined two-vendor frame -----------------------------------------
+
+
+def test_no_warning_for_cross_vendor_drift_one_day_apart(field_map, ticker_map, caplog):
+    # EODHD and FMP reporting the same period a day apart is exactly the
+    # drift that motivated removing report_end_date from the grain -- it
+    # must never warn, however the collision check is implemented.
+    eod = long_frame([{"ticker": "AAPL.US", "vendor": "eodhd", "period_level": "annual",
+                       "fiscal_year": 2023, "report_end_date": "2023-09-30",
+                       "field": "totalRevenue", "value": 383285.0}])
+    fmp = long_frame([{"ticker": "AAPL", "vendor": "fmp", "period_level": "annual",
+                       "fiscal_year": 2023, "report_end_date": "2023-09-29",
+                       "field": "revenue", "value": 383285.0}])
+    with caplog.at_level(logging.WARNING, logger="investunity.unify"):
+        unify(eod, fmp, field_map, ticker_map, ("eodhd", "fmp"))
+    assert "collision" not in caplog.text
+
+
+def test_single_vendor_collision_inside_two_vendor_frame_warns_only_about_it(
+    field_map, ticker_map, caplog
+):
+    # The mixed case that distinguishes a per-vendor check from a
+    # combined-frame check: AMD's real FY2022 quarters give EODHD a genuine
+    # same-vendor collision on Q4 (2022-10-01 vs 2022-12-31), while AAPL's
+    # ordinary FY2023 annual figure drifts by a day across vendors in the
+    # very same frame. Only the real collision may be reported; the drifting
+    # pair must not appear anywhere in the warning.
+    eod = long_frame(
+        _quarter_rows(
+            "eodhd", "AMD.US", "totalRevenue",
+            [
+                ("2022-04-02", 1135.0),
+                ("2022-07-02", 1323.0),
+                ("2022-10-01", 1670.0),
+                ("2022-12-31", 1183.0),
+            ],
+        )
+        + [{"ticker": "AAPL.US", "vendor": "eodhd", "period_level": "annual",
+            "fiscal_year": 2023, "report_end_date": "2023-09-30",
+            "field": "totalRevenue", "value": 383285.0}]
+    )
+    fmp = long_frame([{"ticker": "AAPL", "vendor": "fmp", "period_level": "annual",
+                       "fiscal_year": 2023, "report_end_date": "2023-09-29",
+                       "field": "revenue", "value": 383285.0}])
+    with caplog.at_level(logging.WARNING, logger="investunity.unify"):
+        wide, _ = unify(eod, fmp, field_map, ticker_map, ("eodhd", "fmp"))
+
+    assert "AMD.US" in caplog.text
+    assert "2022-10-01" in caplog.text
+    assert "2022-12-31" in caplog.text
+    # The drifting AAPL pair must be entirely absent from the warning.
+    assert "2023-09-29" not in caplog.text
+    assert "AAPL.US" not in caplog.text
+    # And the merge itself still produced one row for the drifting period.
+    aapl_rows = wide.filter(pl.col("ticker") == "AAPL.US")
+    assert aapl_rows.height == 1
+
+
+def test_no_warning_for_calendar_aligned_quarters_across_two_vendors(
+    field_map, ticker_map, caplog
+):
+    # Same regression guard as the single-vendor version, but with both
+    # vendors present and drifting by a day on every quarter -- an ordinary
+    # calendar-aligned company covered by both vendors must never warn.
+    eod = long_frame(_quarter_rows(
+        "eodhd", "AAPL.US", "totalRevenue",
+        [("2024-03-31", 1.0), ("2024-06-30", 2.0), ("2024-09-30", 3.0), ("2024-12-31", 4.0)],
+    ))
+    fmp = long_frame(_quarter_rows(
+        "fmp", "AAPL", "revenue",
+        [("2024-03-30", 1.0), ("2024-06-29", 2.0), ("2024-09-29", 3.0), ("2024-12-30", 4.0)],
+    ))
+    with caplog.at_level(logging.WARNING, logger="investunity.unify"):
+        unify(eod, fmp, field_map, ticker_map, ("eodhd", "fmp"))
+    assert "collision" not in caplog.text

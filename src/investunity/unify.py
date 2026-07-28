@@ -71,19 +71,24 @@ def warn_on_collisions(df: pl.DataFrame, key: list[str], logger: logging.Logger)
     fourth is discarded with no counter, no log, no error -- unless this
     runs first.
 
-    Only rows that share every column in `key` but *disagree* on
-    report_end_date are counted. Rows that agree on report_end_date are
-    ordinary vendor-priority resolution (EODHD and FMP routinely differ by
-    a day or two for the same real period) and must not be flagged --
-    flagging those would fire on every ordinary company and drown out the
-    real defect.
+    The collision check is evaluated **per vendor**, not on the combined
+    frame. Two different vendors reporting the same period with
+    report_end_date a day or two apart is normal drift -- precisely why
+    report_end_date was excluded from the grain in the first place -- and
+    must never warn, no matter how many rows share the grain. It is only a
+    genuine collision when a *single* vendor has two rows sharing `key` that
+    disagree on report_end_date: that vendor reported two distinct periods
+    which collapsed onto one label, and data is really being discarded.
+    Evaluating the combined two-vendor frame conflated these and warned on
+    nearly every real company, burying the rare genuine collision under
+    routine cross-vendor drift.
 
     This does not fix the derivation (that needs the quarter keyed off
     ordinal position within the fiscal year, a larger change, out of
     scope here); it only turns the silent discard into a logged one.
     """
     collisions = (
-        df.group_by(key, maintain_order=True)
+        df.group_by(key + ["vendor"], maintain_order=True)
         .agg(
             pl.col("report_end_date").unique(maintain_order=True).alias("_dates"),
             pl.col("report_end_date").first().alias("_winner"),
@@ -94,16 +99,17 @@ def warn_on_collisions(df: pl.DataFrame, key: list[str], logger: logging.Logger)
         return
 
     examples = [
-        "{}/{}/{}/{}: {} -> kept {!r}".format(
+        "{}/{}/{}/{} ({}): {} -> kept {!r}".format(
             row["ticker"], row["fiscal_year"], row["fiscal_period"], row["internal_name"],
-            sorted(row["_dates"]), row["_winner"],
+            row["vendor"], sorted(row["_dates"]), row["_winner"],
         )
         for row in collisions.head(_LOG_SAMPLE).to_dicts()
     ]
     logger.warning(
-        "%d grain collision(s): row(s) sharing (%s) disagreed on "
-        "report_end_date -- distinct periods are being collapsed into one "
-        "row and the rest discarded (showing up to %d): %s",
+        "%d grain collision(s): single-vendor row(s) sharing (%s) disagreed "
+        "on report_end_date -- distinct periods reported by the same vendor "
+        "are being collapsed into one row and the rest discarded (showing "
+        "up to %d): %s",
         collisions.height, ", ".join(key), _LOG_SAMPLE, "; ".join(examples),
     )
 
