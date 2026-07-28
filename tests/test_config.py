@@ -140,6 +140,20 @@ fmp_api_key = "k"
     assert s.output_dir == s.data_dir / "output"
 
 
+def test_require_credentials_false_succeeds_with_no_keys(tmp_path):
+    cfg = write_config(tmp_path, "")
+    s = load_settings(cfg, require_credentials=False)
+    assert s.eodhd_api_token == ""
+    assert s.fmp_api_key == ""
+    assert s.eodhd_prices_token == ""
+
+
+def test_require_credentials_default_still_raises(tmp_path):
+    cfg = write_config(tmp_path, "")
+    with pytest.raises(MissingCredentialError):
+        load_settings(cfg)
+
+
 def test_settings_is_frozen(tmp_path):
     cfg = write_config(tmp_path, """
 [credentials]

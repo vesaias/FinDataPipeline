@@ -91,8 +91,16 @@ def _from_env() -> dict:
 def load_settings(
     config_path: Path | None = None,
     overrides: dict | None = None,
+    require_credentials: bool = True,
 ) -> Settings:
-    """Load settings. Precedence: overrides (CLI) > env > file > defaults."""
+    """Load settings. Precedence: overrides (CLI) > env > file > defaults.
+
+    require_credentials=False skips the missing-secret check below and lets
+    the credential fields default to empty strings. Everything else (paths,
+    precedence, coercion) behaves identically. Intended for read-only
+    consumers, such as the dashboard, that never call a vendor API and so
+    have no business demanding API keys just to view already-fetched data.
+    """
     raw: dict = {}
     if config_path is not None and Path(config_path).exists():
         raw = tomllib.loads(Path(config_path).read_text(encoding="utf-8"))
@@ -110,11 +118,13 @@ def load_settings(
 
     for secret in ("eodhd_api_token", "fmp_api_key"):
         if not values.get(secret):
-            raise MissingCredentialError(
-                f"{secret} is not set. Add it to settings.toml under [credentials], "
-                f"or set {ENV_PREFIX}{secret.upper()}. "
-                f"Copy settings.example.toml to settings.toml to start."
-            )
+            if require_credentials:
+                raise MissingCredentialError(
+                    f"{secret} is not set. Add it to settings.toml under [credentials], "
+                    f"or set {ENV_PREFIX}{secret.upper()}. "
+                    f"Copy settings.example.toml to settings.toml to start."
+                )
+            values.setdefault(secret, "")
 
     values.setdefault("eodhd_prices_token", values["eodhd_api_token"])
 
