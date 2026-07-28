@@ -6,9 +6,15 @@ venv/
 settings.toml
 data/raw/
 data/normalized/
-data/output/
+data/output/*
 *.parquet
 *.duckdb
+
+# ...except the small committed sample, so the dashboard has something to
+# show on a fresh clone with no vendor keys. Generated from tests/fixtures/
+# by tests/test_sample_output.py, which also verifies it has not gone stale.
+!data/output/sample/
+!data/output/sample/*.parquet
 .pytest_cache/
 .idea/
 .vscode/

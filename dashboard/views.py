@@ -100,6 +100,21 @@ def render_ticker_mapping(pairs: pl.DataFrame) -> None:
     st.dataframe(pairs, use_container_width=True)
 
 
+def render_ticker_mapping_unavailable(ticker_file, example_file, error: Exception) -> None:
+    """The ticker file is the user's own list, so a fresh clone has none.
+
+    Every other view degrades to an st.info when its input is missing; this
+    one used to let the error escape and take the whole page down.
+    """
+    st.subheader("Ticker mapping")
+    st.caption("EODHD carries an exchange suffix; FMP usually does not.")
+    st.info(
+        f"No ticker list to show yet. Create `{ticker_file}` listing the "
+        f"companies you want — copy `{example_file}` for the format.\n\n"
+        f"Details: {error}"
+    )
+
+
 def render_screener(silver: pl.DataFrame, numeric_fields: list[str]) -> None:
     st.subheader("Screener")
     st.caption("Filter on raw vendor fields. No derived indicators.")
@@ -115,13 +130,20 @@ def render_screener(silver: pl.DataFrame, numeric_fields: list[str]) -> None:
         op = c2.selectbox("Operator", OPERATORS, key=f"o{i}")
         # top_n's value is a row count, not a threshold: it must be at
         # least 1, unlike gt/lt/between which are meaningful at any value.
+        #
+        # The operator is part of the widget key because the widget's own
+        # constraints change with it. Session state is keyed on the widget
+        # key, so a plain "v{i}" kept the previous operator's value -- and a
+        # value left over from gt could sit below top_n's new minimum.
         value = c3.number_input(
             "Value",
             value=1.0 if op == "top_n" else 0.0,
             min_value=1.0 if op == "top_n" else None,
-            key=f"v{i}",
+            key=f"v{i}_{op}",
         )
-        value2 = c4.number_input("Upper", value=0.0, key=f"w{i}") if op == "between" else None
+        value2 = (
+            c4.number_input("Upper", value=0.0, key=f"w{i}_{op}") if op == "between" else None
+        )
         filters.append(Filter(field, op, value, value2))
 
     result = apply_filters(silver, filters)

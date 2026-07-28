@@ -34,8 +34,8 @@ A blank means that vendor does not carry the field.
 ## Install
 
 ```bash
-git clone https://github.com/vesaias/ProjectInvestUnity
-cd ProjectInvestUnity
+git clone https://github.com/vesaias/investunity
+cd investunity
 python -m venv .venv
 .venv/Scripts/activate      # Windows
 # source .venv/bin/activate # macOS / Linux
@@ -72,11 +72,30 @@ streamlit run dashboard/app.py
 Each stage writes to disk, so you can re-run any of them without refetching.
 `fetch` accepts a repeatable `--ticker` flag to refresh a single symbol
 instead of the whole ticker file, e.g. `investunity fetch --ticker AAPL.US`.
+A `--ticker` that matches nothing in the ticker file is an error, not an
+empty run.
+
+## Trying it without API keys
 
 The dashboard is read-only: it only renders parquet files an earlier CLI run
 already produced and never calls a vendor API itself, so **it needs no API
-keys** — you can explore the UI on sample output without ever touching
-`settings.toml`'s credentials.
+keys**.
+
+A small sample is committed at `data/output/sample/` — one company, two
+fiscal years and three quarters, built from the test fixtures — so you can
+explore the UI before fetching anything. Point the dashboard at it:
+
+```bash
+INVESTUNITY_OUTPUT_DIR=data/output/sample streamlit run dashboard/app.py
+```
+
+```powershell
+$env:INVESTUNITY_OUTPUT_DIR = "data/output/sample"   # Windows PowerShell
+streamlit run dashboard/app.py
+```
+
+It is generated from `tests/fixtures/`, and a test regenerates it and
+compares, so it cannot quietly fall out of step with the code.
 
 ## Scope
 
