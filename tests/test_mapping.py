@@ -65,6 +65,50 @@ def test_handles_utf8_bom(tmp_path):
 
 
 def test_real_mapping_file_loads():
-    fm = load_field_map(Path("data/mapping.csv"))
+    fm = load_field_map(Path(__file__).resolve().parent.parent / "data" / "mapping.csv")
     assert len(fm.rows) >= 70
     assert fm.internal_for("eodhd", "totalCashFromOperatingActivities") == "cfo"
+
+
+def test_rejects_duplicate_internal_name(tmp_path):
+    p = tmp_path / "dup_internal.csv"
+    p.write_text("""internal_name;eod_field;fmp_field
+field1;eod1;fmp1
+field1;eod2;fmp2
+""", encoding="utf-8")
+    with pytest.raises(ValueError, match="duplicate internal_name: 'field1'"):
+        load_field_map(p)
+
+
+def test_rejects_duplicate_eod_field(tmp_path):
+    p = tmp_path / "dup_eod.csv"
+    p.write_text("""internal_name;eod_field;fmp_field
+field1;eod_shared;fmp1
+field2;eod_shared;fmp2
+""", encoding="utf-8")
+    with pytest.raises(ValueError, match="duplicate eod_field: 'eod_shared'"):
+        load_field_map(p)
+
+
+def test_rejects_duplicate_fmp_field(tmp_path):
+    p = tmp_path / "dup_fmp.csv"
+    p.write_text("""internal_name;eod_field;fmp_field
+field1;eod1;fmp_shared
+field2;eod2;fmp_shared
+""", encoding="utf-8")
+    with pytest.raises(ValueError, match="duplicate fmp_field: 'fmp_shared'"):
+        load_field_map(p)
+
+
+def test_allows_multiple_blanks_on_same_side(tmp_path):
+    p = tmp_path / "multi_blank.csv"
+    p.write_text("""internal_name;eod_field;fmp_field
+field1;;fmp1
+field2;;fmp2
+field3;eod3;
+field4;eod4;
+""", encoding="utf-8")
+    fm = load_field_map(p)
+    assert len(fm.rows) == 4
+    assert fm.vendor_only("eodhd") == ["field3", "field4"]
+    assert fm.vendor_only("fmp") == ["field1", "field2"]

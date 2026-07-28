@@ -11,7 +11,6 @@ from dataclasses import dataclass
 from pathlib import Path
 
 VENDORS = ("eodhd", "fmp")
-_COLUMN = {"eodhd": "eod_field", "fmp": "fmp_field"}
 
 
 @dataclass(frozen=True)
@@ -64,17 +63,40 @@ class FieldMap:
 
 
 def load_field_map(path: Path) -> FieldMap:
-    text = Path(path).read_text(encoding="utf-8-sig", errors="ignore")
+    text = Path(path).read_text(encoding="utf-8-sig")
     reader = csv.DictReader(io.StringIO(text), delimiter=";")
     rows = []
+    seen_internal_names = set()
+    seen_eod_fields = set()
+    seen_fmp_fields = set()
     for r in reader:
         name = (r.get("internal_name") or "").strip()
         if not name:
             continue
+        eod_field = (r.get("eod_field") or "").strip()
+        fmp_field = (r.get("fmp_field") or "").strip()
+
+        # Validate no duplicate internal names
+        if name in seen_internal_names:
+            raise ValueError(f"duplicate internal_name: {name!r}")
+        seen_internal_names.add(name)
+
+        # Validate no duplicate eod_field (blanks are exempt)
+        if eod_field:
+            if eod_field in seen_eod_fields:
+                raise ValueError(f"duplicate eod_field: {eod_field!r}")
+            seen_eod_fields.add(eod_field)
+
+        # Validate no duplicate fmp_field (blanks are exempt)
+        if fmp_field:
+            if fmp_field in seen_fmp_fields:
+                raise ValueError(f"duplicate fmp_field: {fmp_field!r}")
+            seen_fmp_fields.add(fmp_field)
+
         rows.append(MappingRow(
             internal_name=name,
-            eod_field=(r.get("eod_field") or "").strip(),
-            fmp_field=(r.get("fmp_field") or "").strip(),
+            eod_field=eod_field,
+            fmp_field=fmp_field,
         ))
     if not rows:
         raise ValueError(f"no mapping rows found in {path}")
