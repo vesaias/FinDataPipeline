@@ -56,6 +56,20 @@ _COERCE: dict[str, Any] = {
 }
 
 
+def _coerce_vendor_priority(value: Any) -> tuple[str, ...]:
+    """Normalize vendor_priority to a tuple[str, ...] regardless of source.
+
+    TOML gives a list, an override may pass a tuple or list, and an env var
+    is always a raw comma-separated string -- all three must land on the
+    same shape, with whitespace around each element tolerated.
+    """
+    if isinstance(value, str):
+        parts = value.split(",")
+    else:
+        parts = list(value)
+    return tuple(str(part).strip() for part in parts if str(part).strip())
+
+
 def _flatten(raw: dict) -> dict:
     """Collapse the TOML sections into one flat key space."""
     flat: dict[str, Any] = {}
@@ -91,8 +105,8 @@ def load_settings(
         if key in values and values[key] is not None:
             values[key] = caster(values[key])
 
-    if "vendor_priority" in values and isinstance(values["vendor_priority"], list):
-        values["vendor_priority"] = tuple(values["vendor_priority"])
+    if "vendor_priority" in values and values["vendor_priority"] is not None:
+        values["vendor_priority"] = _coerce_vendor_priority(values["vendor_priority"])
 
     for secret in ("eodhd_api_token", "fmp_api_key"):
         if not values.get(secret):

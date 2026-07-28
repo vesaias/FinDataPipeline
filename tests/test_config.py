@@ -76,6 +76,54 @@ fmp_api_key = "k"
     assert s.vendor_priority == ("eodhd", "fmp")
 
 
+def test_file_value_beats_default(tmp_path):
+    cfg = write_config(tmp_path, """
+[credentials]
+eodhd_api_token = "t"
+fmp_api_key = "k"
+
+[network]
+retries = 9
+""")
+    assert load_settings(cfg).retries == 9
+
+
+def test_env_var_vendor_priority_becomes_tuple(tmp_path, monkeypatch):
+    cfg = write_config(tmp_path, """
+[credentials]
+eodhd_api_token = "t"
+fmp_api_key = "k"
+""")
+    monkeypatch.setenv("INVESTUNITY_VENDOR_PRIORITY", "fmp,eodhd")
+    s = load_settings(cfg)
+    assert s.vendor_priority == ("fmp", "eodhd")
+    assert isinstance(s.vendor_priority, tuple)
+
+
+def test_toml_vendor_priority_becomes_tuple(tmp_path):
+    cfg = write_config(tmp_path, """
+[credentials]
+eodhd_api_token = "t"
+fmp_api_key = "k"
+
+[behaviour]
+vendor_priority = ["fmp", "eodhd"]
+""")
+    s = load_settings(cfg)
+    assert s.vendor_priority == ("fmp", "eodhd")
+    assert isinstance(s.vendor_priority, tuple)
+
+
+def test_env_var_vendor_priority_tolerates_whitespace(tmp_path, monkeypatch):
+    cfg = write_config(tmp_path, """
+[credentials]
+eodhd_api_token = "t"
+fmp_api_key = "k"
+""")
+    monkeypatch.setenv("INVESTUNITY_VENDOR_PRIORITY", "fmp, eodhd")
+    assert load_settings(cfg).vendor_priority == ("fmp", "eodhd")
+
+
 def test_paths_derive_from_project_root(tmp_path):
     # Guards against a hardcoded absolute path like the original
     # 13_screener_app.py's `Path(r"V:\InvestProj\data\gold")`. The source
