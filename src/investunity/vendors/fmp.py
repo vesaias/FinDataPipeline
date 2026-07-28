@@ -26,12 +26,29 @@ def build_url(settings: Settings, endpoint: str, ticker: str) -> tuple[str, dict
     return url, params
 
 
-def fetch_ticker(settings: Settings, ticker: str, period: str = "annual") -> dict[str, Any]:
+def fetch_ticker(settings: Settings, ticker: str) -> tuple[dict[str, Any], list[str]]:
+    """Fetch every statement, for every configured period, for one ticker.
+
+    Returns (payloads keyed by "<endpoint>/<period>", names of the keys that
+    failed). Unlike EODHD, whose single fundamentals payload carries annual
+    and quarterly together, FMP needs one request per period -- so the key
+    includes the period, and the raw files land in a per-period directory.
+    Keying on the endpoint alone made the second period overwrite the first.
+
+    settings.fmp_periods drives this. It defaulted to annual only, which
+    meant the reconciliation report claimed FMP was missing every quarterly
+    fact it had never been asked for.
+    """
     out: dict[str, Any] = {}
+    failed: list[str] = []
     for endpoint in ENDPOINTS:
-        url, params = build_url(settings, endpoint, ticker)
-        params["period"] = period
-        ok, payload, _ = fetch_json(url, params, settings)
-        if ok:
-            out[endpoint] = payload
-    return out
+        for period in settings.fmp_periods:
+            url, params = build_url(settings, endpoint, ticker)
+            params["period"] = period
+            key = f"{endpoint}/{period}"
+            ok, payload, status = fetch_json(url, params, settings)
+            if ok:
+                out[key] = payload
+            else:
+                failed.append(f"{key} (status {status})" if status else key)
+    return out, failed

@@ -11,10 +11,12 @@ from investunity.normalize import LONG_SCHEMA, normalize_eodhd, normalize_fmp
 from investunity.pipeline import (
     _write_json,
     load_long,
+    run_fetch,
     run_normalize,
     run_reconcile,
     run_unify,
 )
+from investunity.vendors import eodhd, fmp
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -139,6 +141,111 @@ def test_run_normalize_corrupt_json_raises_valueerror_naming_the_file(settings):
 
     with pytest.raises(ValueError, match=re.escape(str(bad))):
         run_normalize(settings)
+
+
+def test_run_normalize_survives_one_corrupt_file_and_keeps_the_rest(
+    settings, eodhd_payload, fmp_payload
+):
+    # run_fetch goes to some trouble to survive one bad ticker; this stage
+    # used to throw away every other file's work on the first bad one.
+    _write_raw(settings, eodhd_payload, fmp_payload)
+    bad = settings.raw_dir / "eodhd" / "fundamentals" / "BAD.US.json"
+    bad.write_text("{not valid json", encoding="utf-8")
+
+    with pytest.raises(ValueError, match=re.escape(str(bad))):
+        run_normalize(settings)
+
+    # The good file was still normalized and written before the raise.
+    eod_out = pl.read_parquet(settings.normalized_dir / "eodhd_long.parquet")
+    assert eod_out.height == normalize_eodhd(eodhd_payload, "AAPL.US").height
+    assert eod_out["ticker"].unique().to_list() == ["AAPL.US"]
+
+
+def test_run_normalize_reads_fmp_files_nested_under_a_period_dir(settings, fmp_payload):
+    # FMP needs one request per period, so raw files land in
+    # raw/fmp/<endpoint>/<period>/<ticker>.json. The scan must reach them.
+    nested = settings.raw_dir / "fmp" / "income-statement" / "quarterly" / "AAPL.json"
+    nested.parent.mkdir(parents=True, exist_ok=True)
+    nested.write_text(json.dumps(fmp_payload), encoding="utf-8")
+
+    run_normalize(settings)
+
+    out = pl.read_parquet(settings.normalized_dir / "fmp_long.parquet")
+    assert out.height == normalize_fmp(fmp_payload, "AAPL").height
+    assert out["ticker"].unique().to_list() == ["AAPL"]
+
+
+# --- run_fetch -----------------------------------------------------------
+
+
+def _stub_vendors(monkeypatch, eod_result, fmp_result):
+    monkeypatch.setattr(eodhd, "fetch_ticker", lambda s, t: eod_result)
+    monkeypatch.setattr(fmp, "fetch_ticker", lambda s, t: fmp_result)
+
+
+def test_run_fetch_counts_a_ticker_that_fetched_nothing_as_failed(
+    settings, monkeypatch, caplog
+):
+    # I2: fetch_ticker returns {} on total failure and never raises, so the
+    # pair was not recorded as a failure and the summary called it fetched.
+    _stub_vendors(
+        monkeypatch,
+        ({}, ["fundamentals (status 500)"]),
+        ({}, ["income-statement/annual (status 500)"]),
+    )
+    with caplog.at_level(logging.INFO, logger="investunity.pipeline"):
+        run_fetch(settings)
+
+    assert "fetched 0 of 1 tickers" in caplog.text
+    assert "1 of 1 ticker(s) failed to fetch" in caplog.text
+
+
+def test_run_fetch_reports_a_partial_fetch(settings, monkeypatch, caplog):
+    _stub_vendors(
+        monkeypatch,
+        ({"fundamentals": {"Financials": {}}}, []),
+        ({}, ["income-statement/quarterly (status 429)"]),
+    )
+    with caplog.at_level(logging.INFO, logger="investunity.pipeline"):
+        run_fetch(settings)
+
+    assert "fetched 1 of 1 tickers (1 partial)" in caplog.text
+    assert "income-statement/quarterly (status 429)" in caplog.text
+
+
+def test_run_fetch_counts_a_successful_ticker_as_fetched(settings, monkeypatch, caplog):
+    _stub_vendors(
+        monkeypatch,
+        ({"fundamentals": {"Financials": {}}}, []),
+        ({"income-statement/annual": []}, []),
+    )
+    with caplog.at_level(logging.INFO, logger="investunity.pipeline"):
+        run_fetch(settings)
+
+    assert "fetched 1 of 1 tickers (0 partial)" in caplog.text
+    assert "failed to fetch" not in caplog.text
+
+
+def test_run_fetch_writes_fmp_files_under_their_period_dir(settings, monkeypatch):
+    _stub_vendors(
+        monkeypatch,
+        ({}, []),
+        ({"income-statement/quarterly": [{"date": "2024-06-29"}]}, []),
+    )
+    run_fetch(settings)
+    assert (settings.raw_dir / "fmp" / "income-statement" / "quarterly" / "AAPL.json").exists()
+
+
+def test_run_fetch_rejects_an_unmatched_ticker(settings):
+    # "fetch --ticker WRONGFORM" logged "0 of 0" and exited 0.
+    with pytest.raises(ValueError, match="WRONGFORM"):
+        run_fetch(settings, ["WRONGFORM"])
+
+
+def test_run_fetch_accepts_either_vendor_form(settings, monkeypatch):
+    _stub_vendors(monkeypatch, ({"fundamentals": {}}, []), ({}, []))
+    run_fetch(settings, ["AAPL.US"])
+    run_fetch(settings, ["AAPL"])
 
 
 def test_run_normalize_is_rerunnable(settings, eodhd_payload, fmp_payload):

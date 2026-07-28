@@ -22,12 +22,21 @@ def build_url(settings: Settings, endpoint: str, ticker: str) -> tuple[str, dict
     return url, params
 
 
-def fetch_ticker(settings: Settings, ticker: str) -> dict[str, Any]:
-    """Fetch every supported endpoint for one ticker."""
+def fetch_ticker(settings: Settings, ticker: str) -> tuple[dict[str, Any], list[str]]:
+    """Fetch every supported endpoint for one ticker.
+
+    Returns (payloads keyed by endpoint, names of the endpoints that failed).
+    Returning the failures rather than swallowing them is the point: an
+    endpoint that returned nothing used to leave no trace at all, so the run
+    summary counted the ticker as fetched.
+    """
     out: dict[str, Any] = {}
+    failed: list[str] = []
     for endpoint in ENDPOINTS:
         url, params = build_url(settings, endpoint, ticker)
-        ok, payload, _ = fetch_json(url, params, settings)
+        ok, payload, status = fetch_json(url, params, settings)
         if ok:
             out[endpoint] = payload
-    return out
+        else:
+            failed.append(f"{endpoint} (status {status})" if status else endpoint)
+    return out, failed
