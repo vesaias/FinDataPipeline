@@ -90,3 +90,57 @@ def test_empty_file_raises(tmp_path):
     with pytest.raises(ValueError, match=re.escape(str(p))):
         load_ticker_map(p)
 
+
+# --- F4: unsafe tickers must be rejected at load time -----------------------
+
+
+def test_rejects_dot_dot_traversal_in_eodhd_ticker(tmp_path):
+    p = tmp_path / "traversal.csv"
+    p.write_text(
+        "eodhd_ticker,fmp_ticker,name\n../../etc/passwd,AAPL,Evil\n", encoding="utf-8"
+    )
+    with pytest.raises(ValueError, match=re.escape("../../etc/passwd")):
+        load_ticker_map(p)
+
+
+def test_rejects_path_separator_in_fmp_ticker(tmp_path):
+    p = tmp_path / "sep.csv"
+    p.write_text(
+        "eodhd_ticker,fmp_ticker,name\nAAPL.US,sub/dir,Evil\n", encoding="utf-8"
+    )
+    with pytest.raises(ValueError, match=re.escape("sub/dir")):
+        load_ticker_map(p)
+
+
+def test_rejects_backslash_path_separator(tmp_path):
+    p = tmp_path / "backslash.csv"
+    bs = chr(92)
+    p.write_text(
+        f"eodhd_ticker,fmp_ticker,name\nAAPL.US,..{bs}win,Evil\n", encoding="utf-8"
+    )
+    with pytest.raises(ValueError):
+        load_ticker_map(p)
+
+
+def test_rejects_url_significant_characters(tmp_path):
+    p = tmp_path / "url.csv"
+    p.write_text(
+        "eodhd_ticker,fmp_ticker,name\nAAPL.US?x=1,AAPL,Evil\n", encoding="utf-8"
+    )
+    with pytest.raises(ValueError, match=re.escape("AAPL.US?x=1")):
+        load_ticker_map(p)
+
+
+@pytest.mark.parametrize("eod,fmp", [
+    ("AAPL.US", "AAPL"),
+    ("BRK-B", "BRK-B"),
+    ("SAP.XETRA", "SAP"),
+    ("BRK.B", "BRK.B"),
+])
+def test_real_world_symbol_formats_still_load(tmp_path, eod, fmp):
+    p = tmp_path / "real.csv"
+    p.write_text(f"eodhd_ticker,fmp_ticker,name\n{eod},{fmp},Some Co\n", encoding="utf-8")
+    tm = load_ticker_map(p)
+    assert tm.pairs[0].eodhd_ticker == eod
+    assert tm.pairs[0].fmp_ticker == fmp
+

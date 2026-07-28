@@ -11,6 +11,23 @@ internal_name;eod_field;fmp_field
 Leave a vendor column blank if that vendor does not carry the field. Pick an
 `internal_name` in the existing camelCase style. Then run `pytest`.
 
+## Ticker file format
+
+`data/tickers.csv` maps each company between vendors:
+
+```csv
+eodhd_ticker,fmp_ticker,name
+```
+
+Tickers are interpolated into raw-file paths and into an EODHD URL path
+segment, so `tickers.py` validates every ticker at load time against a
+conservative allowlist: letters, digits, `.`, `-`, `_` and `^`. A `..`
+sequence is rejected even though a lone `.` is allowed, since exchange
+suffixes like `AAPL.US` and `SAP.XETRA` need it. A ticker outside that set
+(a path separator, a null byte, or anything else) raises `ValueError` naming
+the offending value, the same way the loader already reports duplicates and
+empty files.
+
 ## Ground rules
 
 - Polars only. Do not add pandas.

@@ -8,8 +8,40 @@ from __future__ import annotations
 
 import csv
 import io
+import re
 from dataclasses import dataclass
 from pathlib import Path
+
+# Tickers come from a user-supplied tickers.csv and are later interpolated
+# into raw-file paths (pipeline._write_json, under settings.raw_dir) and into
+# an EODHD URL path segment (vendors/eodhd.build_url) with no further
+# validation at either use site. Validating once here, at the data boundary,
+# beats validating at every use site -- and a conservative allowlist beats a
+# denylist, since a denylist only ever blocks the characters someone thought
+# of.
+#
+# Alphanumerics, dot, dash, underscore and caret cover real EODHD and FMP
+# symbol formats, including exchange suffixes (AAPL.US, SAP.XETRA), class
+# shares (BRK-B, BRK.B) and index/caret symbols. Anything else -- a path
+# separator, a null byte, or a URL-significant character such as "?", "#",
+# "%", "&", ":", "/" -- is rejected outright.
+_VALID_TICKER = re.compile(r"^[A-Za-z0-9._\-^]+$")
+
+
+def _validate_ticker(value: str) -> None:
+    """Raise ValueError naming the offending ticker if it is unsafe to use
+    as a path segment or a URL path segment.
+
+    ".." is checked separately even though "." alone is allowed (it appears
+    in ordinary exchange suffixes): two allowed characters in sequence can
+    still spell a directory-traversal segment, and the allowlist regex alone
+    would not catch that.
+    """
+    if not _VALID_TICKER.match(value) or ".." in value:
+        raise ValueError(
+            f"invalid ticker {value!r}: tickers may only contain letters, "
+            "digits, '.', '-', '_' and '^', and may not contain '..'"
+        )
 
 
 @dataclass(frozen=True)
@@ -60,6 +92,11 @@ def load_ticker_map(path: Path) -> TickerMap:
         fmp = (r.get("fmp_ticker") or "").strip()
         if not eod and not fmp:
             continue
+
+        if eod:
+            _validate_ticker(eod)
+        if fmp:
+            _validate_ticker(fmp)
 
         # Validate no duplicate eodhd_ticker (blanks are exempt)
         if eod:
