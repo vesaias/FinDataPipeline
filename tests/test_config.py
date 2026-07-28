@@ -1,3 +1,5 @@
+import dataclasses
+
 import pytest
 from pathlib import Path
 from investunity.config import load_settings, Settings, MissingCredentialError
@@ -272,3 +274,52 @@ fmp_api_key = "k"
     s = load_settings(cfg)
     with pytest.raises(Exception):
         s.retries = 99
+
+
+# --- F2: repr(settings) must never render a live credential -----------------
+
+
+def test_repr_does_not_contain_credential_values(tmp_path):
+    # Values kept short (<15 chars) so this line itself does not trip
+    # test_scope_guards.py's hardcoded-secret scan, which -- correctly --
+    # cannot tell a real key from a fixture one and flags both by shape.
+    cfg = write_config(tmp_path, """
+[credentials]
+eodhd_api_token = "eod-tok-999"
+fmp_api_key = "fmp-key-999"
+""")
+    s = load_settings(cfg)
+    assert "eod-tok-999" not in repr(s)
+    assert "fmp-key-999" not in repr(s)
+    assert "eod-tok-999" not in str(s)
+    assert "fmp-key-999" not in str(s)
+
+
+def test_repr_still_shows_non_secret_fields(tmp_path):
+    cfg = write_config(tmp_path, """
+[credentials]
+eodhd_api_token = "t"
+fmp_api_key = "k"
+
+[network]
+retries = 9
+""")
+    s = load_settings(cfg)
+    text = repr(s)
+    # The repr must still be useful for debugging: non-secret fields survive.
+    assert "retries=9" in text
+    assert "max_workers=" in text
+    assert "eodhd_api_token" not in text
+    assert "fmp_api_key" not in text
+
+
+def test_every_credential_shaped_field_has_repr_disabled():
+    # A guard against reintroducing this: any future field whose name looks
+    # like a secret (token/key/secret) must carry repr=False, not just the
+    # two known today.
+    for f in dataclasses.fields(Settings):
+        if any(word in f.name for word in ("token", "key", "secret")):
+            assert f.repr is False, (
+                f"Settings.{f.name} looks like a credential but is not "
+                "repr=False -- it would leak through repr(settings)"
+            )

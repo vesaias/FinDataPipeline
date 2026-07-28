@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import os
 import tomllib
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, field, fields
 from pathlib import Path
 from typing import Any
 
@@ -21,9 +21,14 @@ class MissingCredentialError(RuntimeError):
 
 @dataclass(frozen=True)
 class Settings:
-    # credentials -- no defaults, absence is fatal
-    eodhd_api_token: str
-    fmp_api_key: str
+    # credentials -- no defaults, absence is fatal. repr=False keeps them out
+    # of repr(settings)/str(settings): a log.debug(f"{settings}"), an
+    # unhandled exception rendering locals, or a stray print would otherwise
+    # write live keys to a log. The scope guards in test_scope_guards.py scan
+    # tracked *source text* and cannot catch this -- it is a runtime-object
+    # leak, not a literal in a file.
+    eodhd_api_token: str = field(repr=False)
+    fmp_api_key: str = field(repr=False)
 
     # paths
     data_dir: Path
