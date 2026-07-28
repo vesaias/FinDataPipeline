@@ -1,0 +1,27 @@
+[project]
+name = "investunity"
+version = "0.1.0"
+description = "Reconcile company fundamentals from EODHD and FMP into one schema"
+requires-python = ">=3.12"
+dependencies = [
+    "polars>=1.39",
+    "requests>=2.32",
+    "rapidfuzz>=3.9",
+]
+
+[project.optional-dependencies]
+dashboard = ["streamlit>=1.40", "plotly>=5.24"]
+dev = ["pytest>=8.3"]
+
+[project.scripts]
+investunity = "investunity.cli:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

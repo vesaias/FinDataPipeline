@@ -1,0 +1,39 @@
+# Copy this file to settings.toml and fill in your keys.
+# settings.toml is gitignored -- never commit it.
+#
+# Every value here can also be set as an environment variable with the
+# INVESTUNITY_ prefix, e.g. INVESTUNITY_RETRIES=5, which takes precedence
+# over this file. CLI flags take precedence over both.
+
+[credentials]
+# Required. Get one at https://eodhd.com
+eodhd_api_token = "your-eodhd-token-here"
+# Optional. Defaults to eodhd_api_token if omitted.
+# eodhd_prices_token = "separate-token-if-you-have-one"
+# Required. Get one at https://site.financialmodelingprep.com
+fmp_api_key = "your-fmp-key-here"
+
+[paths]
+# All default to directories under the project root.
+# data_dir = "data"
+# raw_dir = "data/raw"
+# normalized_dir = "data/normalized"
+# output_dir = "data/output"
+# mapping_file = "data/mapping.csv"
+# ticker_file = "data/tickers.csv"
+
+[network]
+sleep_between_calls = 0.05   # seconds between requests, per worker
+retries = 3                  # attempts per request before giving up
+max_workers = 4              # parallel fetch workers
+timeout_seconds = 30.0
+# eodhd_base_url = "https://eodhd.com/api"
+# fmp_base_url = "https://financialmodelingprep.com/stable"
+
+[behaviour]
+rel_diff_threshold = 0.01    # relative difference above which vendors "disagree"
+vendor_priority = ["eodhd", "fmp"]  # which vendor wins when both have a value
+fuzzy_threshold = 70         # rapidfuzz score floor for company-name matching
+
+[logging]
+log_level = "INFO"

@@ -1,0 +1,14 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+settings.toml
+data/raw/
+data/normalized/
+data/output/
+*.parquet
+*.duckdb
+.pytest_cache/
+.idea/
+.vscode/
