@@ -124,11 +124,38 @@ only" is a clean boundary that requires no case-by-case judgment.
 
 ## Configuration
 
-API keys come from a settings file the user creates, never from code. `settings.example.toml`
-is committed; `settings.toml` is gitignored. Environment variables override file values.
+**Rule: no configurable value appears as a literal in code.** Not just secrets — paths,
+tunables, thresholds, and behaviour flags all live in configuration.
 
-This replaces the current `os.getenv("EODHD_API_TOKEN", "<literal key>")` pattern, where a
-real key sits in the source as a default.
+Precedence, highest first: CLI flag → environment variable → `settings.toml` →
+built-in default. `settings.example.toml` is committed with every key documented and
+dummy values; `settings.toml` is gitignored.
+
+Secrets are the one exception to "has a default": they have none, and a missing key
+fails loudly at startup rather than silently producing empty results.
+
+### What moves out of code
+
+| Category | Examples | Currently hardcoded in |
+|---|---|---|
+| Credentials | `eodhd.api_token`, `eodhd.prices_token`, `fmp.api_key` | `01_collect_raw.py:16-18`, `test_fmp_screener.py:60` |
+| Paths | data root, bronze/silver dirs, mapping file, output dir | `13_screener_app.py:34` (`V:\InvestProj\data\gold`), `02_bronze_normalize.py:10-11`, `03_silver_unify.py:19-22` |
+| Network | `sleep_between_calls`, `retries`, `max_workers`, timeouts, base URLs | `01_collect_raw.py:20-22` |
+| Universe | ticker list / mapping source | `01_collect_raw.py:13`, `28` |
+| Reconciliation | `rel_diff_threshold` (default 0.01) | new |
+| Unify | vendor priority order (default EOD then FMP) | `03_silver_unify.py` |
+| Matching | fuzzy-match score threshold (default 70) | `fuzzy_name_matcher.py:60` |
+| Logging | level, format | `03_silver_unify.py:24` |
+
+Absolute Windows paths are the most important of these: `V:\InvestProj\...` makes the
+repo unrunnable for anyone else. Defaults become relative to the project root.
+
+### Implementation
+
+A single `config` module loads and validates once at startup, returning a typed settings
+object that is passed explicitly to the functions that need it. No module reads config at
+import time — that is what currently makes `01_collect_raw.py` impossible to import as a
+library, and no module reaches for a global.
 
 ## Testing
 
