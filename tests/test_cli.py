@@ -31,3 +31,91 @@ def test_missing_credentials_exits_with_clear_message(tmp_path, capsys, monkeypa
 
 def test_no_command_shows_help_and_fails():
     assert main([]) != 0
+
+
+# --- Fix round 1: findings from code review --------------------------------
+
+
+def test_ticker_flag_is_repeatable():
+    # Finding 9: --ticker must be reachable from the CLI and repeatable, so
+    # a single symbol can be fetched without touching the whole ticker file.
+    args = build_parser().parse_args(["fetch", "--ticker", "AAPL.US", "--ticker", "MSFT.US"])
+    assert args.ticker == ["AAPL.US", "MSFT.US"]
+
+
+def test_malformed_set_returns_2_and_names_the_argument(capsys):
+    # Finding 3: a malformed --set must return an int (main()'s -> int
+    # contract), not raise a bare SystemExit.
+    code = main(["--set", "nonsense", "unify"])
+    err = capsys.readouterr().err
+    assert code == 2
+    assert "nonsense" in err
+
+
+def test_unknown_set_key_returns_2_and_names_it(capsys):
+    # Finding 4: an unrecognized --set key must fail loudly, not be silently
+    # dropped by load_settings' own key filtering.
+    code = main(["--set", "bogus_key=42", "unify"])
+    err = capsys.readouterr().err
+    assert code == 2
+    assert "bogus_key" in err
+
+
+def _write_minimal_project(tmp_path, *, empty_tickers=False):
+    """A minimal on-disk project: a valid mapping.csv and a tickers.csv
+    (optionally header-only), plus a settings.toml pointing at both."""
+    data_dir = tmp_path / "data"
+    mapping_file = tmp_path / "mapping.csv"
+    mapping_file.write_text(
+        "internal_name;eod_field;fmp_field\nrevenue;totalRevenue;revenue\n",
+        encoding="utf-8",
+    )
+    ticker_file = tmp_path / "tickers.csv"
+    if empty_tickers:
+        ticker_file.write_text("eodhd_ticker,fmp_ticker,name\n", encoding="utf-8")
+    else:
+        ticker_file.write_text(
+            "eodhd_ticker,fmp_ticker,name\nAAPL.US,AAPL,Apple Inc\n", encoding="utf-8"
+        )
+
+    cfg = tmp_path / "settings.toml"
+    cfg.write_text(
+        f"""
+[paths]
+data_dir = "{data_dir.as_posix()}"
+mapping_file = "{mapping_file.as_posix()}"
+ticker_file = "{ticker_file.as_posix()}"
+""",
+        encoding="utf-8",
+    )
+    return cfg, data_dir, ticker_file
+
+
+def test_corrupt_raw_json_exits_nonzero_and_names_the_file(tmp_path, capsys, monkeypatch):
+    # Finding 2: a corrupt raw JSON file must not escape as a bare traceback,
+    # and the message must name the offending file.
+    monkeypatch.setenv("INVESTUNITY_EODHD_API_TOKEN", "t")
+    monkeypatch.setenv("INVESTUNITY_FMP_API_KEY", "k")
+    cfg, data_dir, _ = _write_minimal_project(tmp_path)
+
+    bad = data_dir / "raw" / "eodhd" / "fundamentals" / "AAPL.US.json"
+    bad.parent.mkdir(parents=True, exist_ok=True)
+    bad.write_text("{not valid json", encoding="utf-8")
+
+    code = main(["--config", str(cfg), "normalize"])
+    err = capsys.readouterr().err
+    assert code != 0
+    assert str(bad) in err
+
+
+def test_empty_ticker_file_exits_nonzero_with_clear_message(tmp_path, capsys, monkeypatch):
+    # Finding 2: a ValueError from load_ticker_map (empty file) must not
+    # escape as a bare traceback either.
+    monkeypatch.setenv("INVESTUNITY_EODHD_API_TOKEN", "t")
+    monkeypatch.setenv("INVESTUNITY_FMP_API_KEY", "k")
+    cfg, _, ticker_file = _write_minimal_project(tmp_path, empty_tickers=True)
+
+    code = main(["--config", str(cfg), "unify"])
+    err = capsys.readouterr().err
+    assert code != 0
+    assert str(ticker_file) in err
