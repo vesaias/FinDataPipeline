@@ -3,8 +3,14 @@ import pytest
 
 from investunity.mapping import FieldMap, MappingRow
 from investunity.normalize import LONG_SCHEMA
-from investunity.reconcile import reconcile, summarize_coverage, summarize_disagreements
+from investunity.reconcile import (
+    reconcile,
+    summarize_coverage,
+    summarize_disagreements,
+    summarize_fallback,
+)
 from investunity.tickers import TickerMap, TickerPair
+from investunity.unify import PROVENANCE_SCHEMA
 
 
 @pytest.fixture
@@ -136,3 +142,45 @@ def test_disagreements_sorted_by_magnitude(field_map, ticker_map):
     top = summarize_disagreements(reconcile(eod, fmp, field_map, ticker_map, 0.01), top_n=10)
     assert top.height == 2
     assert top["rel_diff"][0] >= top["rel_diff"][1]
+
+
+def _prov_row(ticker, internal_name, source_vendor, value=1.0, year=2023):
+    return {
+        "ticker": ticker, "period_level": "annual", "fiscal_year": year,
+        "internal_name": internal_name, "value": value,
+        "source_vendor": source_vendor, "report_end_date": f"{year}-09-30",
+    }
+
+
+def test_summarize_fallback_counts_by_vendor_and_field():
+    provenance = pl.DataFrame(
+        [
+            _prov_row("AAPL.US", "revenue", "eodhd"),
+            _prov_row("AAPL.US", "equity", "fmp"),
+            _prov_row("MSFT.US", "revenue", "eodhd"),
+            _prov_row("MSFT.US", "equity", "eodhd"),
+        ],
+        schema=PROVENANCE_SCHEMA,
+    )
+    by_vendor, by_field = summarize_fallback(provenance)
+
+    vendor_counts = dict(zip(by_vendor["source_vendor"].to_list(), by_vendor["n"].to_list()))
+    assert vendor_counts == {"eodhd": 3, "fmp": 1}
+
+    field_counts = {
+        (r["internal_name"], r["source_vendor"]): r["n"] for r in by_field.to_dicts()
+    }
+    assert field_counts == {
+        ("equity", "eodhd"): 1,
+        ("equity", "fmp"): 1,
+        ("revenue", "eodhd"): 2,
+    }
+
+
+def test_summarize_fallback_empty_frame_returns_schema():
+    empty = pl.DataFrame(schema=PROVENANCE_SCHEMA)
+    by_vendor, by_field = summarize_fallback(empty)
+    assert by_vendor.height == 0
+    assert set(by_vendor.columns) == {"source_vendor", "n"}
+    assert by_field.height == 0
+    assert set(by_field.columns) == {"internal_name", "source_vendor", "n"}

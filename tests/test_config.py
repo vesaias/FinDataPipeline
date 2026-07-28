@@ -73,6 +73,7 @@ fmp_api_key = "k"
     assert s.sleep_between_calls == 0.05
     assert s.rel_diff_threshold == 0.01
     assert s.fuzzy_threshold == 70
+    assert s.dashboard_top_disagreements == 200
     assert s.vendor_priority == ("eodhd", "fmp")
 
 

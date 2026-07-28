@@ -1,5 +1,5 @@
 import pytest
-from investunity.config import Settings
+from investunity.config import MissingCredentialError, Settings
 from investunity.vendors import eodhd, fmp
 from investunity.vendors.base import _redact
 
@@ -55,6 +55,18 @@ def test_no_token_appears_in_url_itself(settings):
 def test_no_fmp_key_appears_in_url_itself(settings):
     url, _ = fmp.build_url(settings, "income-statement", "AAPL")
     assert "FMP_KEY" not in url
+
+
+def test_eodhd_build_url_raises_when_token_empty(settings):
+    s = dataclass_replace(settings, eodhd_api_token="")
+    with pytest.raises(MissingCredentialError):
+        eodhd.build_url(s, "fundamentals", "AAPL.US")
+
+
+def test_fmp_build_url_raises_when_key_empty(settings):
+    s = dataclass_replace(settings, fmp_api_key="")
+    with pytest.raises(MissingCredentialError):
+        fmp.build_url(s, "income-statement", "AAPL")
 
 
 def test_redact_api_token():

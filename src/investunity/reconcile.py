@@ -114,3 +114,33 @@ def summarize_disagreements(recon: pl.DataFrame, top_n: int = 100) -> pl.DataFra
         .sort("rel_diff", descending=True)
         .head(top_n)
     )
+
+
+FALLBACK_BY_VENDOR_SCHEMA = {"source_vendor": pl.Utf8, "n": pl.UInt32}
+FALLBACK_BY_FIELD_SCHEMA = {"internal_name": pl.Utf8, "source_vendor": pl.Utf8, "n": pl.UInt32}
+
+
+def summarize_fallback(provenance: pl.DataFrame) -> tuple[pl.DataFrame, pl.DataFrame]:
+    """How often each vendor supplied a fact -- the vendor-fallback view's source.
+
+    Returns (by_vendor, by_field): by_vendor is the coarse total per source
+    vendor (drives the pie chart); by_field breaks the same counts down per
+    internal_name as well (drives the detail table). Kept here rather than
+    in the view so the dashboard never runs a group_by of its own.
+    """
+    if provenance.height == 0:
+        return (
+            pl.DataFrame(schema=FALLBACK_BY_VENDOR_SCHEMA),
+            pl.DataFrame(schema=FALLBACK_BY_FIELD_SCHEMA),
+        )
+    by_vendor = (
+        provenance.group_by("source_vendor")
+        .agg(pl.len().alias("n"))
+        .sort("source_vendor")
+    )
+    by_field = (
+        provenance.group_by(["internal_name", "source_vendor"])
+        .agg(pl.len().alias("n"))
+        .sort(["internal_name", "source_vendor"])
+    )
+    return by_vendor, by_field

@@ -42,6 +42,7 @@ class Settings:
     rel_diff_threshold: float = 0.01
     vendor_priority: tuple[str, ...] = ("eodhd", "fmp")
     fuzzy_threshold: int = 70
+    dashboard_top_disagreements: int = 200
     log_level: str = "INFO"
 
 
@@ -52,7 +53,7 @@ _COERCE: dict[str, Any] = {
     "output_dir": Path, "mapping_file": Path, "ticker_file": Path,
     "sleep_between_calls": float, "retries": int, "max_workers": int,
     "timeout_seconds": float, "rel_diff_threshold": float,
-    "fuzzy_threshold": int,
+    "fuzzy_threshold": int, "dashboard_top_disagreements": int,
 }
 
 

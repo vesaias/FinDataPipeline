@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from investunity.config import Settings
+from investunity.config import ENV_PREFIX, MissingCredentialError, Settings
 from investunity.vendors.base import fetch_json
 
 ENDPOINTS: tuple[str, ...] = ("fundamentals",)
@@ -12,6 +12,11 @@ ENDPOINTS: tuple[str, ...] = ("fundamentals",)
 def build_url(settings: Settings, endpoint: str, ticker: str) -> tuple[str, dict[str, Any]]:
     if endpoint not in ENDPOINTS:
         raise ValueError(f"unsupported EODHD endpoint {endpoint!r}")
+    if not settings.eodhd_api_token:
+        raise MissingCredentialError(
+            "eodhd_api_token is not set. Add it to settings.toml under "
+            f"[credentials], or set {ENV_PREFIX}EODHD_API_TOKEN."
+        )
     url = f"{settings.eodhd_base_url}/{endpoint}/{ticker}"
     params = {"api_token": settings.eodhd_api_token, "fmt": "json"}
     return url, params

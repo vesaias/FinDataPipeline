@@ -34,6 +34,7 @@ timeout_seconds = 30.0
 rel_diff_threshold = 0.01    # relative difference above which vendors "disagree"
 vendor_priority = ["eodhd", "fmp"]  # which vendor wins when both have a value
 fuzzy_threshold = 70         # rapidfuzz score floor for company-name matching
+dashboard_top_disagreements = 200  # rows shown on the dashboard's disagreements view
 
 [logging]
 log_level = "INFO"
