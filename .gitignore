@@ -12,3 +12,10 @@ data/output/
 .pytest_cache/
 .idea/
 .vscode/
+
+# Working notes from the design/review tooling. These are scratch documents:
+# they reference local absolute paths, private sibling repositories, and
+# intermediate decisions that were superseded by the shipped code. They are
+# kept on disk but never published.
+docs/superpowers/
+.superpowers/
