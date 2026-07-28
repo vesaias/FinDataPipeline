@@ -1,4 +1,7 @@
+import dataclasses
+
 import pytest
+
 from investunity.config import MissingCredentialError, Settings
 from investunity.vendors import eodhd, fmp
 from investunity.vendors.base import _redact
@@ -9,7 +12,6 @@ def settings(tmp_path) -> Settings:
     return Settings(
         eodhd_api_token="EOD_TOKEN",
         fmp_api_key="FMP_KEY",
-        eodhd_prices_token="EOD_PRICES",
         data_dir=tmp_path,
         raw_dir=tmp_path / "raw",
         normalized_dir=tmp_path / "normalized",
@@ -27,7 +29,7 @@ def test_eodhd_fundamentals_url(settings):
 
 
 def test_eodhd_url_honours_configured_base(settings):
-    s = dataclass_replace(settings, eodhd_base_url="https://example.test/api")
+    s = dataclasses.replace(settings, eodhd_base_url="https://example.test/api")
     url, _ = eodhd.build_url(s, "fundamentals", "AAPL.US")
     assert url.startswith("https://example.test/api")
 
@@ -58,13 +60,13 @@ def test_no_fmp_key_appears_in_url_itself(settings):
 
 
 def test_eodhd_build_url_raises_when_token_empty(settings):
-    s = dataclass_replace(settings, eodhd_api_token="")
+    s = dataclasses.replace(settings, eodhd_api_token="")
     with pytest.raises(MissingCredentialError):
         eodhd.build_url(s, "fundamentals", "AAPL.US")
 
 
 def test_fmp_build_url_raises_when_key_empty(settings):
-    s = dataclass_replace(settings, fmp_api_key="")
+    s = dataclasses.replace(settings, fmp_api_key="")
     with pytest.raises(MissingCredentialError):
         fmp.build_url(s, "income-statement", "AAPL")
 
@@ -101,8 +103,3 @@ def test_redact_no_parameters():
     text = "Simple error message with no parameters"
     redacted = _redact(text)
     assert redacted == text
-
-
-def dataclass_replace(s: Settings, **kw) -> Settings:
-    import dataclasses
-    return dataclasses.replace(s, **kw)

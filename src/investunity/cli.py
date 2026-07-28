@@ -7,7 +7,12 @@ import sys
 from dataclasses import fields
 from pathlib import Path
 
-from investunity.config import MissingCredentialError, Settings, load_settings
+from investunity.config import (
+    DEFAULT_CONFIG_FILENAME,
+    MissingCredentialError,
+    Settings,
+    load_settings,
+)
 from investunity.pipeline import run_fetch, run_normalize, run_reconcile, run_unify
 
 COMMANDS = {
@@ -28,7 +33,13 @@ def build_parser() -> argparse.ArgumentParser:
         prog="investunity",
         description="Reconcile company fundamentals from EODHD and FMP.",
     )
-    parser.add_argument("--config", default="settings.toml", help="path to settings.toml")
+    # No argparse default: the absence of --config has to stay distinguishable
+    # from a path the user typed, so that a typo in an explicit path is an
+    # error while a missing default file is not.
+    parser.add_argument(
+        "--config", default=None,
+        help=f"path to a settings file (default: ./{DEFAULT_CONFIG_FILENAME} if present)",
+    )
     parser.add_argument(
         "--set", action="append", default=[], metavar="KEY=VALUE",
         help="override any setting; repeatable",
@@ -73,9 +84,12 @@ def main(argv: list[str] | None = None) -> int:
         parser.print_help(sys.stderr)
         return 2
 
+    explicit_config = args.config is not None
+    config_path = Path(args.config) if explicit_config else Path(DEFAULT_CONFIG_FILENAME)
+
     try:
         overrides = _parse_overrides(args.set)
-        settings = load_settings(Path(args.config), overrides)
+        settings = load_settings(config_path, overrides, must_exist=explicit_config)
     except OverrideError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
@@ -86,8 +100,23 @@ def main(argv: list[str] | None = None) -> int:
         print(f"error: {exc}", file=sys.stderr)
         return 1
 
+    # An unusable log_level must not escape as a traceback. basicConfig would
+    # raise ValueError on an unknown level, and it was being called outside
+    # the error handling above -- but only in a process whose root logger has
+    # no handlers yet, so the failure was also invisible under a test runner.
+    # Validating the name up front is both correct and observable.
+    levels = logging.getLevelNamesMapping()
+    level = levels.get(str(settings.log_level).upper())
+    if level is None:
+        print(
+            f"error: invalid log_level {settings.log_level!r}; valid levels are: "
+            f"{', '.join(sorted(levels))}",
+            file=sys.stderr,
+        )
+        return 1
+
     logging.basicConfig(
-        level=settings.log_level,
+        level=level,
         format="%(asctime)s [%(levelname)s] %(message)s",
         datefmt="%H:%M:%S",
     )

@@ -10,6 +10,10 @@ from typing import Any
 ENV_PREFIX = "INVESTUNITY_"
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
+# The file load_settings reads when the caller does not name one. Kept here
+# rather than as an argparse literal so the CLI and the dashboard agree.
+DEFAULT_CONFIG_FILENAME = "settings.toml"
+
 
 class MissingCredentialError(RuntimeError):
     """Raised at startup when a required secret is absent."""
@@ -20,7 +24,6 @@ class Settings:
     # credentials -- no defaults, absence is fatal
     eodhd_api_token: str
     fmp_api_key: str
-    eodhd_prices_token: str
 
     # paths
     data_dir: Path
@@ -41,7 +44,11 @@ class Settings:
     # behaviour
     rel_diff_threshold: float = 0.01
     vendor_priority: tuple[str, ...] = ("eodhd", "fmp")
-    fuzzy_threshold: int = 70
+    # Which period granularities to request from FMP. EODHD returns both in
+    # one payload; FMP needs one request per period, so this is a list. Both
+    # are fetched by default: requesting only annual made every quarterly
+    # fact look like an EODHD-only fact it had never asked FMP for.
+    fmp_periods: tuple[str, ...] = ("annual", "quarterly")
     dashboard_top_disagreements: int = 200
     log_level: str = "INFO"
 
@@ -53,12 +60,15 @@ _COERCE: dict[str, Any] = {
     "output_dir": Path, "mapping_file": Path, "ticker_file": Path,
     "sleep_between_calls": float, "retries": int, "max_workers": int,
     "timeout_seconds": float, "rel_diff_threshold": float,
-    "fuzzy_threshold": int, "dashboard_top_disagreements": int,
+    "dashboard_top_disagreements": int,
 }
 
+# Settings whose value is a sequence of strings from any of three sources.
+_STR_TUPLES = ("vendor_priority", "fmp_periods")
 
-def _coerce_vendor_priority(value: Any) -> tuple[str, ...]:
-    """Normalize vendor_priority to a tuple[str, ...] regardless of source.
+
+def _coerce_str_tuple(value: Any) -> tuple[str, ...]:
+    """Normalize a list-valued setting to tuple[str, ...] regardless of source.
 
     TOML gives a list, an override may pass a tuple or list, and an env var
     is always a raw comma-separated string -- all three must land on the
@@ -71,8 +81,41 @@ def _coerce_vendor_priority(value: Any) -> tuple[str, ...]:
     return tuple(str(part).strip() for part in parts if str(part).strip())
 
 
+def _field_names() -> set[str]:
+    return {f.name for f in fields(Settings)}
+
+
 def _flatten(raw: dict) -> dict:
-    """Collapse the TOML sections into one flat key space."""
+    """Collapse the TOML sections into one flat key space.
+
+    An unrecognised section or key is an error naming the offender and
+    listing the valid names, never a silence. Dropping them quietly is the
+    worst possible behaviour for a config file: `retires = 9` left retries
+    at 3 and `[behavior]` discarded an entire section, both exiting 0 and
+    both looking exactly like a successful run. The --set path already
+    refused to do this; the file is the primary surface and now matches.
+    """
+    known = _field_names()
+    for section, body in raw.items():
+        if not isinstance(body, dict):
+            raise ValueError(
+                f"config key {section!r} is not inside a section. Every setting "
+                f"belongs to one of: {', '.join(_SECTIONS)}."
+            )
+        if section not in _SECTIONS:
+            raise ValueError(
+                f"unknown config section [{section}]; valid sections are: "
+                f"{', '.join(_SECTIONS)}"
+            )
+        for key in body:
+            if key not in known:
+                raise ValueError(
+                    f"unknown setting {key!r} in section [{section}]; valid "
+                    f"settings are: {', '.join(sorted(known))}"
+                )
+
+    # Flattened in _SECTIONS order, not file order, so a key that appears in
+    # two sections resolves the same way whatever order they were written in.
     flat: dict[str, Any] = {}
     for section in _SECTIONS:
         flat.update(raw.get(section, {}))
@@ -80,7 +123,7 @@ def _flatten(raw: dict) -> dict:
 
 
 def _from_env() -> dict:
-    known = {f.name for f in fields(Settings)}
+    known = _field_names()
     out = {}
     for name in known:
         val = os.environ.get(ENV_PREFIX + name.upper())
@@ -93,6 +136,7 @@ def load_settings(
     config_path: Path | None = None,
     overrides: dict | None = None,
     require_credentials: bool = True,
+    must_exist: bool = False,
 ) -> Settings:
     """Load settings. Precedence: overrides (CLI) > env > file > defaults.
 
@@ -101,10 +145,21 @@ def load_settings(
     precedence, coercion) behaves identically. Intended for read-only
     consumers, such as the dashboard, that never call a vendor API and so
     have no business demanding API keys just to view already-fetched data.
+
+    must_exist distinguishes a path the user typed from the fallback the CLI
+    supplies when they typed nothing. A missing settings.toml is normal and
+    tolerable -- every value can come from the environment. A missing
+    `--config /wrong/path.toml` is a typo, and silently loading defaults
+    from it produced the worst possible diagnostic: a complaint that a
+    credential was absent from settings.toml, a file the user never named.
     """
     raw: dict = {}
-    if config_path is not None and Path(config_path).exists():
-        raw = tomllib.loads(Path(config_path).read_text(encoding="utf-8"))
+    if config_path is not None:
+        path = Path(config_path)
+        if path.exists():
+            raw = tomllib.loads(path.read_text(encoding="utf-8"))
+        elif must_exist:
+            raise ValueError(f"config file not found: {path}")
 
     values = _flatten(raw)
     values.update(_from_env())
@@ -114,8 +169,9 @@ def load_settings(
         if key in values and values[key] is not None:
             values[key] = caster(values[key])
 
-    if "vendor_priority" in values and values["vendor_priority"] is not None:
-        values["vendor_priority"] = _coerce_vendor_priority(values["vendor_priority"])
+    for key in _STR_TUPLES:
+        if key in values and values[key] is not None:
+            values[key] = _coerce_str_tuple(values[key])
 
     for secret in ("eodhd_api_token", "fmp_api_key"):
         if not values.get(secret):
@@ -127,8 +183,6 @@ def load_settings(
                 )
             values.setdefault(secret, "")
 
-    values.setdefault("eodhd_prices_token", values["eodhd_api_token"])
-
     data_dir = Path(values.get("data_dir") or PROJECT_ROOT / "data")
     values["data_dir"] = data_dir
     values.setdefault("raw_dir", data_dir / "raw")
@@ -137,5 +191,4 @@ def load_settings(
     values.setdefault("mapping_file", data_dir / "mapping.csv")
     values.setdefault("ticker_file", data_dir / "tickers.csv")
 
-    known = {f.name for f in fields(Settings)}
-    return Settings(**{k: v for k, v in values.items() if k in known})
+    return Settings(**{k: v for k, v in values.items() if k in _field_names()})

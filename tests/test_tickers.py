@@ -1,7 +1,7 @@
 import re
 
 import pytest
-from investunity.tickers import load_ticker_map, match_by_name
+from investunity.tickers import load_ticker_map
 
 FIXTURE = """eodhd_ticker,fmp_ticker,name
 AAPL.US,AAPL,Apple Inc
@@ -90,55 +90,3 @@ def test_empty_file_raises(tmp_path):
     with pytest.raises(ValueError, match=re.escape(str(p))):
         load_ticker_map(p)
 
-
-def test_fuzzy_matches_close_company_names():
-    result = match_by_name(["Apple Inc"], ["Apple Inc."], threshold=70)
-    assert len(result) == 1
-    assert result[0][0] == "Apple Inc"
-    assert result[0][1] == "Apple Inc."
-    assert result[0][2] >= 70
-
-
-def test_fuzzy_rejects_unrelated_names():
-    assert match_by_name(["Apple Inc"], ["Zurich Insurance"], threshold=70) == []
-
-
-def test_fuzzy_threshold_is_respected():
-    # Measured: fuzz.token_sort_ratio("Apple Inc", "Apple Computer") ~= 52.17
-    loose = match_by_name(["Apple Inc"], ["Apple Computer"], threshold=50)
-    strict = match_by_name(["Apple Inc"], ["Apple Computer"], threshold=60)
-    assert len(loose) == 1
-    assert loose[0][2] >= 50
-    assert strict == []
-
-
-def test_fuzzy_matching_is_one_to_one():
-    result = match_by_name(
-        ["Apple Inc", "Apple Holdings"], ["Apple Inc."], threshold=50
-    )
-    assert len(result) == 1
-    # "Apple Inc" scores higher against "Apple Inc." than "Apple Holdings" does,
-    # so it must be the one that claims the only right-hand candidate.
-    assert result[0][0] == "Apple Inc"
-    assert result[0][1] == "Apple Inc."
-
-
-def test_fuzzy_matching_clean_one_to_one_matches_everything():
-    result = match_by_name(
-        ["Apple Inc", "Zurich Insurance"],
-        ["Apple Inc.", "Zurich Insurance Group"],
-        threshold=50,
-    )
-    assert len(result) == 2
-    matched = {(a, b) for a, b, _ in result}
-    assert matched == {("Apple Inc", "Apple Inc."), ("Zurich Insurance", "Zurich Insurance Group")}
-
-
-def test_fuzzy_matching_is_order_independent():
-    forward = match_by_name(
-        ["Apple Inc", "Apple Holdings"], ["Apple Inc."], threshold=50
-    )
-    backward = match_by_name(
-        ["Apple Holdings", "Apple Inc"], ["Apple Inc."], threshold=50
-    )
-    assert forward == backward

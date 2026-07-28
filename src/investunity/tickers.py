@@ -11,8 +11,6 @@ import io
 from dataclasses import dataclass
 from pathlib import Path
 
-from rapidfuzz import fuzz
-
 
 @dataclass(frozen=True)
 class TickerPair:
@@ -71,38 +69,3 @@ def load_ticker_map(path: Path) -> TickerMap:
         raise ValueError(f"no ticker rows found in {path}")
     return TickerMap(pairs)
 
-
-def match_by_name(
-    left: list[str],
-    right: list[str],
-    threshold: int,
-) -> list[tuple[str, str, float]]:
-    """Fuzzy-match company names, one-to-one, best pairs first.
-
-    Used only when the ticker file has no entry -- a fallback, not the
-    primary path, because name matching is inherently uncertain. Each left
-    name and each right name is claimed by at most one pair: letting two
-    distinct companies collapse onto the same match would be the worst
-    outcome this function could produce.
-    """
-    candidates: list[tuple[str, str, float]] = []
-    for a in left:
-        for b in right:
-            score = fuzz.token_sort_ratio(a, b)
-            if score >= threshold:
-                candidates.append((a, b, score))
-
-    # Highest score first; ties broken by left name then right name so the
-    # result never depends on input ordering.
-    candidates.sort(key=lambda c: (-c[2], c[0], c[1]))
-
-    used_left: set[str] = set()
-    used_right: set[str] = set()
-    out: list[tuple[str, str, float]] = []
-    for a, b, score in candidates:
-        if a in used_left or b in used_right:
-            continue
-        used_left.add(a)
-        used_right.add(b)
-        out.append((a, b, score))
-    return out

@@ -12,7 +12,7 @@ translation layer. This is that layer, extracted and tested.
 
 - Fetches fundamentals from both vendors
 - Harmonizes their field names through a 71-row mapping (`data/mapping.csv`)
-- Matches tickers across vendors (`AAPL.US` ↔ `AAPL`), with fuzzy name fallback
+- Matches tickers across vendors (`AAPL.US` ↔ `AAPL`) through `data/tickers.csv`
 - Merges into one table, primary vendor first, secondary filling gaps
 - Reports where the vendors disagree, what each is missing, and which one
   supplied every value

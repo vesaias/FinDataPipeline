@@ -1,7 +1,7 @@
 """Value coercion for messy vendor JSON.
 
-Ported from InvestProj/02_bronze_normalize.py. The guiding rule: return None
-rather than guess. A wrong number is worse than a missing one.
+Ported from an earlier private normalisation script. The guiding rule:
+return None rather than guess. A wrong number is worse than a missing one.
 """
 from __future__ import annotations
 
@@ -51,7 +51,7 @@ def to_float(x: Any) -> float | None:
         return None
     # Whichever separator appears last is the decimal point:
     # "1.234,56" is European (comma last), "1,234.56" is US (dot last).
-    # The original InvestProj code tested `count(",") > 0 and count(".") == 0`,
+    # The original code tested `count(",") > 0 and count(".") == 0`,
     # which sent "1.234,56" down the US branch and returned 1.23456.
     if t.rfind(",") > t.rfind("."):
         t = t.replace(".", "").replace(",", ".")

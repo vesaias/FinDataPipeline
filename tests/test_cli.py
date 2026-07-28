@@ -14,6 +14,12 @@ def test_config_flag_is_global():
     assert args.config == "custom.toml"
 
 
+def test_config_flag_has_no_argparse_default():
+    # I8: "the user did not pass --config" has to stay distinguishable from
+    # "the user passed a path", or a typo cannot be told from the fallback.
+    assert build_parser().parse_args(["unify"]).config is None
+
+
 def test_settings_overridable_from_cli():
     args = build_parser().parse_args(["--set", "retries=9", "--set", "max_workers=1", "fetch"])
     assert args.set == ["retries=9", "max_workers=1"]
@@ -106,6 +112,47 @@ def test_corrupt_raw_json_exits_nonzero_and_names_the_file(tmp_path, capsys, mon
     err = capsys.readouterr().err
     assert code != 0
     assert str(bad) in err
+
+
+def test_nonexistent_explicit_config_exits_nonzero_naming_that_path(tmp_path, capsys, monkeypatch):
+    # I8: previously this loaded defaults and then complained that
+    # eodhd_api_token was missing from settings.toml -- a file the user
+    # never named. The error must name the path they actually typed.
+    monkeypatch.delenv("INVESTUNITY_EODHD_API_TOKEN", raising=False)
+    monkeypatch.delenv("INVESTUNITY_FMP_API_KEY", raising=False)
+    missing = tmp_path / "typo.toml"
+
+    code = main(["--config", str(missing), "unify"])
+    err = capsys.readouterr().err
+    assert code != 0
+    assert str(missing) in err
+    assert "eodhd_api_token" not in err
+
+
+def test_mistyped_config_key_exits_nonzero_naming_the_key(tmp_path, capsys, monkeypatch):
+    # C4 end to end: the file layer must reject what --set already rejects.
+    monkeypatch.setenv("INVESTUNITY_EODHD_API_TOKEN", "t")
+    monkeypatch.setenv("INVESTUNITY_FMP_API_KEY", "k")
+    cfg = tmp_path / "settings.toml"
+    cfg.write_text("[network]\nretires = 9\n", encoding="utf-8")
+
+    code = main(["--config", str(cfg), "unify"])
+    err = capsys.readouterr().err
+    assert code != 0
+    assert "retires" in err
+
+
+def test_invalid_log_level_exits_nonzero_instead_of_raising(tmp_path, capsys, monkeypatch):
+    # logging.basicConfig raises ValueError on an unknown level, and it was
+    # being called outside the error handling.
+    monkeypatch.setenv("INVESTUNITY_EODHD_API_TOKEN", "t")
+    monkeypatch.setenv("INVESTUNITY_FMP_API_KEY", "k")
+    cfg, _, _ = _write_minimal_project(tmp_path)
+
+    code = main(["--config", str(cfg), "--set", "log_level=NOISY", "unify"])
+    err = capsys.readouterr().err
+    assert code == 1
+    assert "NOISY" in err
 
 
 def test_empty_ticker_file_exits_nonzero_with_clear_message(tmp_path, capsys, monkeypatch):

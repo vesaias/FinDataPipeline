@@ -39,7 +39,6 @@ def settings(tmp_path) -> Settings:
     return Settings(
         eodhd_api_token="t",
         fmp_api_key="k",
-        eodhd_prices_token="t",
         data_dir=data_dir,
         raw_dir=data_dir / "raw",
         normalized_dir=data_dir / "normalized",

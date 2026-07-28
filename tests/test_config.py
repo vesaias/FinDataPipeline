@@ -1,4 +1,3 @@
-import os
 import pytest
 from pathlib import Path
 from investunity.config import load_settings, Settings, MissingCredentialError
@@ -19,15 +18,6 @@ fmp_api_key = "fmp-key"
     s = load_settings(cfg)
     assert s.eodhd_api_token == "eod-token"
     assert s.fmp_api_key == "fmp-key"
-
-
-def test_prices_token_defaults_to_api_token(tmp_path):
-    cfg = write_config(tmp_path, """
-[credentials]
-eodhd_api_token = "eod-token"
-fmp_api_key = "fmp-key"
-""")
-    assert load_settings(cfg).eodhd_prices_token == "eod-token"
 
 
 def test_missing_credential_raises(tmp_path):
@@ -72,7 +62,6 @@ fmp_api_key = "k"
     assert s.max_workers == 4
     assert s.sleep_between_calls == 0.05
     assert s.rel_diff_threshold == 0.01
-    assert s.fuzzy_threshold == 70
     assert s.dashboard_top_disagreements == 200
     assert s.vendor_priority == ("eodhd", "fmp")
 
@@ -126,9 +115,9 @@ fmp_api_key = "k"
 
 
 def test_paths_derive_from_project_root(tmp_path):
-    # Guards against a hardcoded absolute path like the original
-    # 13_screener_app.py's `Path(r"V:\InvestProj\data\gold")`. The source
-    # scan in test_scope_guards.py catches the literal; this pins the shape.
+    # Guards against the hardcoded absolute output path the original
+    # screener script carried. test_scope_guards.py scans every tracked file
+    # for such a literal; this pins the shape settings must produce instead.
     from investunity.config import PROJECT_ROOT
     cfg = write_config(tmp_path, """
 [credentials]
@@ -146,13 +135,132 @@ def test_require_credentials_false_succeeds_with_no_keys(tmp_path):
     s = load_settings(cfg, require_credentials=False)
     assert s.eodhd_api_token == ""
     assert s.fmp_api_key == ""
-    assert s.eodhd_prices_token == ""
 
 
 def test_require_credentials_default_still_raises(tmp_path):
     cfg = write_config(tmp_path, "")
     with pytest.raises(MissingCredentialError):
         load_settings(cfg)
+
+
+# --- C4: a mistyped key or section must fail, not vanish -------------------
+
+
+def test_unknown_key_raises_and_names_it(tmp_path):
+    # Reproduces the reported case exactly: "retires" for "retries" left
+    # retries at its default of 3 and exited 0.
+    cfg = write_config(tmp_path, """
+[credentials]
+eodhd_api_token = "t"
+fmp_api_key = "k"
+
+[network]
+retires = 9
+""")
+    with pytest.raises(ValueError) as exc:
+        load_settings(cfg)
+    assert "retires" in str(exc.value)
+    # The message must list the valid names, or the user cannot self-correct.
+    assert "retries" in str(exc.value)
+
+
+def test_unknown_section_raises_and_names_it(tmp_path):
+    # "[behavior]" for "[behaviour]" silently discarded the whole section.
+    cfg = write_config(tmp_path, """
+[credentials]
+eodhd_api_token = "t"
+fmp_api_key = "k"
+
+[behavior]
+rel_diff_threshold = 0.5
+""")
+    with pytest.raises(ValueError) as exc:
+        load_settings(cfg)
+    assert "behavior" in str(exc.value)
+    assert "behaviour" in str(exc.value)
+
+
+def test_key_outside_any_section_raises(tmp_path):
+    cfg = write_config(tmp_path, 'retries = 9\n')
+    with pytest.raises(ValueError) as exc:
+        load_settings(cfg)
+    assert "retries" in str(exc.value)
+
+
+def test_a_correctly_spelled_key_still_loads(tmp_path):
+    # The validation must not be so eager that it rejects valid files.
+    cfg = write_config(tmp_path, """
+[credentials]
+eodhd_api_token = "t"
+fmp_api_key = "k"
+
+[network]
+retries = 9
+
+[behaviour]
+rel_diff_threshold = 0.5
+fmp_periods = ["annual"]
+
+[logging]
+log_level = "DEBUG"
+""")
+    s = load_settings(cfg)
+    assert s.retries == 9
+    assert s.rel_diff_threshold == 0.5
+    assert s.fmp_periods == ("annual",)
+    assert s.log_level == "DEBUG"
+
+
+def test_the_shipped_example_settings_file_is_valid(tmp_path):
+    # settings.example.toml is what every user copies. If the validator
+    # rejected it, the documented first step would fail.
+    from investunity.config import PROJECT_ROOT
+    example = (PROJECT_ROOT / "settings.example.toml").read_text(encoding="utf-8")
+    cfg = write_config(tmp_path, example)
+    s = load_settings(cfg)
+    assert s.vendor_priority == ("eodhd", "fmp")
+    assert s.fmp_periods == ("annual", "quarterly")
+
+
+# --- I8: an explicit --config path that does not exist is an error ---------
+
+
+def test_missing_explicit_config_path_raises_naming_that_path(tmp_path):
+    missing = tmp_path / "no-such-settings.toml"
+    with pytest.raises(ValueError) as exc:
+        load_settings(missing, must_exist=True)
+    assert str(missing) in str(exc.value)
+
+
+def test_missing_default_config_path_is_tolerated(tmp_path, monkeypatch):
+    # The argparse fallback is allowed not to exist: every value can come
+    # from the environment instead.
+    monkeypatch.setenv("INVESTUNITY_EODHD_API_TOKEN", "t")
+    monkeypatch.setenv("INVESTUNITY_FMP_API_KEY", "k")
+    s = load_settings(tmp_path / "absent.toml")
+    assert s.eodhd_api_token == "t"
+
+
+# --- I3: fmp_periods is configuration, not a default argument -------------
+
+
+def test_fmp_periods_defaults_to_both(tmp_path):
+    cfg = write_config(tmp_path, """
+[credentials]
+eodhd_api_token = "t"
+fmp_api_key = "k"
+""")
+    assert load_settings(cfg).fmp_periods == ("annual", "quarterly")
+
+
+def test_fmp_periods_from_env_becomes_a_tuple(tmp_path, monkeypatch):
+    cfg = write_config(tmp_path, """
+[credentials]
+eodhd_api_token = "t"
+fmp_api_key = "k"
+""")
+    monkeypatch.setenv("INVESTUNITY_FMP_PERIODS", "quarterly, annual")
+    assert load_settings(cfg).fmp_periods == ("quarterly", "annual")
 
 
 def test_settings_is_frozen(tmp_path):

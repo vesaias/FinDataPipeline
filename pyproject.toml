@@ -6,7 +6,6 @@ requires-python = ">=3.12"
 dependencies = [
     "polars>=1.39",
     "requests>=2.32",
-    "rapidfuzz>=3.9",
 ]
 
 [project.optional-dependencies]

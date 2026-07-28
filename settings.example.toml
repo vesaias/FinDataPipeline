@@ -5,11 +5,12 @@
 # INVESTUNITY_ prefix, e.g. INVESTUNITY_RETRIES=5, which takes precedence
 # over this file. CLI flags take precedence over both.
 
+# An unknown section or an unknown key here is a hard error naming the
+# offender -- a mistyped setting is never silently ignored.
+
 [credentials]
 # Required. Get one at https://eodhd.com
 eodhd_api_token = "your-eodhd-token-here"
-# Optional. Defaults to eodhd_api_token if omitted.
-# eodhd_prices_token = "separate-token-if-you-have-one"
 # Required. Get one at https://site.financialmodelingprep.com
 fmp_api_key = "your-fmp-key-here"
 
@@ -23,7 +24,7 @@ fmp_api_key = "your-fmp-key-here"
 # ticker_file = "data/tickers.csv"
 
 [network]
-sleep_between_calls = 0.05   # seconds between requests, per worker
+sleep_between_calls = 0.05   # seconds paused after every request, per worker
 retries = 3                  # attempts per request before giving up
 max_workers = 4              # parallel fetch workers
 timeout_seconds = 30.0
@@ -33,7 +34,7 @@ timeout_seconds = 30.0
 [behaviour]
 rel_diff_threshold = 0.01    # relative difference above which vendors "disagree"
 vendor_priority = ["eodhd", "fmp"]  # which vendor wins when both have a value
-fuzzy_threshold = 70         # rapidfuzz score floor for company-name matching
+fmp_periods = ["annual", "quarterly"]  # FMP needs one request per period
 dashboard_top_disagreements = 200  # rows shown on the dashboard's disagreements view
 
 [logging]
