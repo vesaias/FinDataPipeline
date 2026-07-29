@@ -9,9 +9,9 @@ import logging
 
 import polars as pl
 
-from investunity.mapping import FieldMap
-from investunity.normalize import LONG_SCHEMA
-from investunity.tickers import TickerMap
+from findatapipeline.mapping import FieldMap
+from findatapipeline.normalize import LONG_SCHEMA
+from findatapipeline.tickers import TickerMap
 
 log = logging.getLogger(__name__)
 

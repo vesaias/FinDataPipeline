@@ -7,13 +7,13 @@ import sys
 from dataclasses import fields
 from pathlib import Path
 
-from investunity.config import (
+from findatapipeline.config import (
     DEFAULT_CONFIG_FILENAME,
     MissingCredentialError,
     Settings,
     load_settings,
 )
-from investunity.pipeline import run_fetch, run_normalize, run_reconcile, run_unify
+from findatapipeline.pipeline import run_fetch, run_normalize, run_reconcile, run_unify
 
 COMMANDS = {
     "fetch": run_fetch,
@@ -30,7 +30,7 @@ class OverrideError(ValueError):
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="investunity",
+        prog="findatapipeline",
         description="Reconcile company fundamentals from EODHD and FMP.",
     )
     # No argparse default: the absence of --config has to stay distinguishable

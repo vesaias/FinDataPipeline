@@ -1,5 +1,5 @@
 import datetime as dt
-from investunity.parse import to_float, to_date, to_int
+from findatapipeline.parse import to_float, to_date, to_int
 
 
 def test_float_passthrough():

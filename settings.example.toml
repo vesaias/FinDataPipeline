@@ -2,7 +2,7 @@
 # settings.toml is gitignored -- never commit it.
 #
 # Every value here can also be set as an environment variable with the
-# INVESTUNITY_ prefix, e.g. INVESTUNITY_RETRIES=5, which takes precedence
+# FINDATAPIPELINE_ prefix, e.g. FINDATAPIPELINE_RETRIES=5, which takes precedence
 # over this file. CLI flags take precedence over both.
 
 # An unknown section or an unknown key here is a hard error naming the

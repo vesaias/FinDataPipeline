@@ -2,7 +2,7 @@ import dataclasses
 
 import pytest
 from pathlib import Path
-from investunity.config import load_settings, Settings, MissingCredentialError
+from findatapipeline.config import load_settings, Settings, MissingCredentialError
 
 
 def write_config(tmp_path: Path, body: str) -> Path:
@@ -38,7 +38,7 @@ def test_env_var_overrides_file(tmp_path, monkeypatch):
 eodhd_api_token = "from-file"
 fmp_api_key = "fmp-key"
 """)
-    monkeypatch.setenv("INVESTUNITY_EODHD_API_TOKEN", "from-env")
+    monkeypatch.setenv("FINDATAPIPELINE_EODHD_API_TOKEN", "from-env")
     assert load_settings(cfg).eodhd_api_token == "from-env"
 
 
@@ -48,7 +48,7 @@ def test_explicit_override_beats_env(tmp_path, monkeypatch):
 eodhd_api_token = "from-file"
 fmp_api_key = "fmp-key"
 """)
-    monkeypatch.setenv("INVESTUNITY_EODHD_API_TOKEN", "from-env")
+    monkeypatch.setenv("FINDATAPIPELINE_EODHD_API_TOKEN", "from-env")
     s = load_settings(cfg, overrides={"eodhd_api_token": "from-cli"})
     assert s.eodhd_api_token == "from-cli"
 
@@ -86,7 +86,7 @@ def test_env_var_vendor_priority_becomes_tuple(tmp_path, monkeypatch):
 eodhd_api_token = "t"
 fmp_api_key = "k"
 """)
-    monkeypatch.setenv("INVESTUNITY_VENDOR_PRIORITY", "fmp,eodhd")
+    monkeypatch.setenv("FINDATAPIPELINE_VENDOR_PRIORITY", "fmp,eodhd")
     s = load_settings(cfg)
     assert s.vendor_priority == ("fmp", "eodhd")
     assert isinstance(s.vendor_priority, tuple)
@@ -112,7 +112,7 @@ def test_env_var_vendor_priority_tolerates_whitespace(tmp_path, monkeypatch):
 eodhd_api_token = "t"
 fmp_api_key = "k"
 """)
-    monkeypatch.setenv("INVESTUNITY_VENDOR_PRIORITY", "fmp, eodhd")
+    monkeypatch.setenv("FINDATAPIPELINE_VENDOR_PRIORITY", "fmp, eodhd")
     assert load_settings(cfg).vendor_priority == ("fmp", "eodhd")
 
 
@@ -120,7 +120,7 @@ def test_paths_derive_from_project_root(tmp_path):
     # Guards against the hardcoded absolute output path the original
     # screener script carried. test_scope_guards.py scans every tracked file
     # for such a literal; this pins the shape settings must produce instead.
-    from investunity.config import PROJECT_ROOT
+    from findatapipeline.config import PROJECT_ROOT
     cfg = write_config(tmp_path, """
 [credentials]
 eodhd_api_token = "t"
@@ -216,7 +216,7 @@ log_level = "DEBUG"
 def test_the_shipped_example_settings_file_is_valid(tmp_path):
     # settings.example.toml is what every user copies. If the validator
     # rejected it, the documented first step would fail.
-    from investunity.config import PROJECT_ROOT
+    from findatapipeline.config import PROJECT_ROOT
     example = (PROJECT_ROOT / "settings.example.toml").read_text(encoding="utf-8")
     cfg = write_config(tmp_path, example)
     s = load_settings(cfg)
@@ -237,8 +237,8 @@ def test_missing_explicit_config_path_raises_naming_that_path(tmp_path):
 def test_missing_default_config_path_is_tolerated(tmp_path, monkeypatch):
     # The argparse fallback is allowed not to exist: every value can come
     # from the environment instead.
-    monkeypatch.setenv("INVESTUNITY_EODHD_API_TOKEN", "t")
-    monkeypatch.setenv("INVESTUNITY_FMP_API_KEY", "k")
+    monkeypatch.setenv("FINDATAPIPELINE_EODHD_API_TOKEN", "t")
+    monkeypatch.setenv("FINDATAPIPELINE_FMP_API_KEY", "k")
     s = load_settings(tmp_path / "absent.toml")
     assert s.eodhd_api_token == "t"
 
@@ -261,7 +261,7 @@ def test_fmp_periods_from_env_becomes_a_tuple(tmp_path, monkeypatch):
 eodhd_api_token = "t"
 fmp_api_key = "k"
 """)
-    monkeypatch.setenv("INVESTUNITY_FMP_PERIODS", "quarterly, annual")
+    monkeypatch.setenv("FINDATAPIPELINE_FMP_PERIODS", "quarterly, annual")
     assert load_settings(cfg).fmp_periods == ("quarterly", "annual")
 
 

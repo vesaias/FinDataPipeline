@@ -7,7 +7,7 @@ from dataclasses import dataclass, field, fields
 from pathlib import Path
 from typing import Any
 
-ENV_PREFIX = "INVESTUNITY_"
+ENV_PREFIX = "FINDATAPIPELINE_"
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
 # The file load_settings reads when the caller does not name one. Kept here

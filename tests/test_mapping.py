@@ -1,6 +1,6 @@
 import pytest
 from pathlib import Path
-from investunity.mapping import load_field_map, FieldMap
+from findatapipeline.mapping import load_field_map, FieldMap
 
 FIXTURE = """internal_name;eod_field;fmp_field
 cfo;totalCashFromOperatingActivities;netCashProvidedByOperatingActivities

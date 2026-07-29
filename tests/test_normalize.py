@@ -5,7 +5,7 @@ from pathlib import Path
 import polars as pl
 import pytest
 
-from investunity.normalize import (
+from findatapipeline.normalize import (
     LONG_SCHEMA,
     fiscal_period_for,
     normalize_eodhd,
@@ -272,7 +272,7 @@ def test_fmp_logs_skipped_periods(caplog):
          "revenue": 1.0, "netIncome": 2.0},
         {"symbol": "AAPL", "date": "2024-06-29", "period": "Q3", "revenue": 3.0},
     ]
-    with caplog.at_level(logging.INFO, logger="investunity.normalize"):
+    with caplog.at_level(logging.INFO, logger="findatapipeline.normalize"):
         df = normalize_fmp(payload, "AAPL")
     assert df.height == 1
     summary = [r.message for r in caplog.records if "normalize_fmp" in r.message]
@@ -297,7 +297,7 @@ def test_bad_date_counter_counts_the_fields_it_lost(caplog):
             }
         }
     }
-    with caplog.at_level(logging.INFO, logger="investunity.normalize"):
+    with caplog.at_level(logging.INFO, logger="findatapipeline.normalize"):
         result = normalize_eodhd(payload, "AAPL.US")
     assert result.height == 0
     summary = [r.message for r in caplog.records if "normalize_eodhd" in r.message]
@@ -317,7 +317,7 @@ def test_eodhd_logs_drop_summary(caplog):
             }
         }
     }
-    with caplog.at_level(logging.INFO, logger="investunity.normalize"):
+    with caplog.at_level(logging.INFO, logger="findatapipeline.normalize"):
         result = normalize_eodhd(payload, "AAPL.US")
 
     assert result.height == 0

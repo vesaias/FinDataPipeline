@@ -10,7 +10,7 @@ from typing import Any
 
 import polars as pl
 
-from investunity.parse import to_date, to_float
+from findatapipeline.parse import to_date, to_float
 
 log = logging.getLogger(__name__)
 

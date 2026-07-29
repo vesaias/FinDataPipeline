@@ -3,8 +3,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from investunity.config import ENV_PREFIX, MissingCredentialError, Settings
-from investunity.vendors.base import fetch_json
+from findatapipeline.config import ENV_PREFIX, MissingCredentialError, Settings
+from findatapipeline.vendors.base import fetch_json
 
 ENDPOINTS: tuple[str, ...] = ("fundamentals",)
 

@@ -3,10 +3,10 @@ import logging
 import polars as pl
 import pytest
 
-from investunity.mapping import FieldMap, MappingRow
-from investunity.tickers import TickerMap, TickerPair
-from investunity.unify import GRAIN, harmonize, unify
-from investunity.normalize import LONG_SCHEMA, fiscal_period_for
+from findatapipeline.mapping import FieldMap, MappingRow
+from findatapipeline.tickers import TickerMap, TickerPair
+from findatapipeline.unify import GRAIN, harmonize, unify
+from findatapipeline.normalize import LONG_SCHEMA, fiscal_period_for
 
 
 @pytest.fixture
@@ -171,7 +171,7 @@ def test_null_value_from_priority_vendor_does_not_beat_real_fallback(field_map, 
 
 
 def test_harmonize_logs_the_fields_it_drops(eodhd_long, field_map, caplog):
-    with caplog.at_level(logging.INFO, logger="investunity.unify"):
+    with caplog.at_level(logging.INFO, logger="findatapipeline.unify"):
         harmonize(eodhd_long, field_map)
     assert "dropped_unmapped=1" in caplog.text
     # The vendor field name must be named, so a mapping.csv typo or a vendor
@@ -180,14 +180,14 @@ def test_harmonize_logs_the_fields_it_drops(eodhd_long, field_map, caplog):
 
 
 def test_harmonize_is_silent_when_nothing_is_dropped(fmp_long, field_map, caplog):
-    with caplog.at_level(logging.INFO, logger="investunity.unify"):
+    with caplog.at_level(logging.INFO, logger="findatapipeline.unify"):
         harmonize(fmp_long, field_map)
     assert "dropped_unmapped" not in caplog.text
 
 
 def test_unify_reports_dropped_fields_through_prepare(eodhd_long, fmp_long, field_map,
                                                       ticker_map, caplog):
-    with caplog.at_level(logging.INFO, logger="investunity.unify"):
+    with caplog.at_level(logging.INFO, logger="findatapipeline.unify"):
         unify(eodhd_long, fmp_long, field_map, ticker_map, ("eodhd", "fmp"))
     assert "dropped_unmapped=1" in caplog.text
 
@@ -199,7 +199,7 @@ def test_unmapped_fmp_ticker_is_logged(field_map, ticker_map, caplog):
     fmp = long_frame([{"ticker": "UNKNOWN", "vendor": "fmp", "period_level": "annual",
                        "fiscal_year": 2023, "report_end_date": "2023-09-30",
                        "field": "revenue", "value": 100.0}])
-    with caplog.at_level(logging.INFO, logger="investunity.unify"):
+    with caplog.at_level(logging.INFO, logger="findatapipeline.unify"):
         unify(empty, fmp, field_map, ticker_map, ("eodhd", "fmp"))
     assert "UNKNOWN" in caplog.text
 
@@ -339,7 +339,7 @@ def test_grain_collision_is_logged(field_map, ticker_map, caplog):
             ("2022-12-31", 1183.0),
         ],
     ))
-    with caplog.at_level(logging.WARNING, logger="investunity.unify"):
+    with caplog.at_level(logging.WARNING, logger="findatapipeline.unify"):
         wide, _ = unify(amd, empty, field_map, ticker_map, ("eodhd", "fmp"))
 
     # The collision is not fixed here -- only made visible. The December
@@ -360,7 +360,7 @@ def test_no_collision_warning_for_calendar_aligned_quarters(field_map, ticker_ma
         [("2024-03-31", 1.0), ("2024-06-30", 2.0), ("2024-09-30", 3.0), ("2024-12-31", 4.0)],
     ))
     empty = pl.DataFrame(schema=LONG_SCHEMA)
-    with caplog.at_level(logging.WARNING, logger="investunity.unify"):
+    with caplog.at_level(logging.WARNING, logger="findatapipeline.unify"):
         unify(eod, empty, field_map, ticker_map, ("eodhd", "fmp"))
     assert "collision" not in caplog.text
 
@@ -370,7 +370,7 @@ def test_no_collision_warning_when_vendors_agree_on_report_end_date(
 ):
     # Two vendors reporting the same period with the same report_end_date
     # is normal priority resolution, not a collision -- it must stay silent.
-    with caplog.at_level(logging.WARNING, logger="investunity.unify"):
+    with caplog.at_level(logging.WARNING, logger="findatapipeline.unify"):
         unify(eodhd_long, fmp_long, field_map, ticker_map, ("eodhd", "fmp"))
     assert "collision" not in caplog.text
 
@@ -389,7 +389,7 @@ def test_no_warning_for_cross_vendor_drift_one_day_apart(field_map, ticker_map, 
     fmp = long_frame([{"ticker": "AAPL", "vendor": "fmp", "period_level": "annual",
                        "fiscal_year": 2023, "report_end_date": "2023-09-29",
                        "field": "revenue", "value": 383285.0}])
-    with caplog.at_level(logging.WARNING, logger="investunity.unify"):
+    with caplog.at_level(logging.WARNING, logger="findatapipeline.unify"):
         unify(eod, fmp, field_map, ticker_map, ("eodhd", "fmp"))
     assert "collision" not in caplog.text
 
@@ -420,7 +420,7 @@ def test_single_vendor_collision_inside_two_vendor_frame_warns_only_about_it(
     fmp = long_frame([{"ticker": "AAPL", "vendor": "fmp", "period_level": "annual",
                        "fiscal_year": 2023, "report_end_date": "2023-09-29",
                        "field": "revenue", "value": 383285.0}])
-    with caplog.at_level(logging.WARNING, logger="investunity.unify"):
+    with caplog.at_level(logging.WARNING, logger="findatapipeline.unify"):
         wide, _ = unify(eod, fmp, field_map, ticker_map, ("eodhd", "fmp"))
 
     assert "AMD.US" in caplog.text
@@ -448,6 +448,6 @@ def test_no_warning_for_calendar_aligned_quarters_across_two_vendors(
         "fmp", "AAPL", "revenue",
         [("2024-03-30", 1.0), ("2024-06-29", 2.0), ("2024-09-29", 3.0), ("2024-12-30", 4.0)],
     ))
-    with caplog.at_level(logging.WARNING, logger="investunity.unify"):
+    with caplog.at_level(logging.WARNING, logger="findatapipeline.unify"):
         unify(eod, fmp, field_map, ticker_map, ("eodhd", "fmp"))
     assert "collision" not in caplog.text

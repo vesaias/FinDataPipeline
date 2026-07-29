@@ -1,7 +1,7 @@
 import re
 
 import pytest
-from investunity.tickers import load_ticker_map
+from findatapipeline.tickers import load_ticker_map
 
 FIXTURE = """eodhd_ticker,fmp_ticker,name
 AAPL.US,AAPL,Apple Inc

@@ -17,11 +17,11 @@ from pathlib import Path
 import polars as pl
 import pytest
 
-from investunity.mapping import load_field_map
-from investunity.normalize import normalize_eodhd, normalize_fmp
-from investunity.reconcile import reconcile
-from investunity.tickers import load_ticker_map
-from investunity.unify import unify
+from findatapipeline.mapping import load_field_map
+from findatapipeline.normalize import normalize_eodhd, normalize_fmp
+from findatapipeline.reconcile import reconcile
+from findatapipeline.tickers import load_ticker_map
+from findatapipeline.unify import unify
 
 ROOT = Path(__file__).resolve().parent.parent
 FIXTURES = Path(__file__).parent / "fixtures"

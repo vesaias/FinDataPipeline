@@ -1,4 +1,4 @@
-# InvestUnity
+# FinDataPipeline
 
 Company fundamentals from two vendors — [EODHD](https://eodhd.com) and
 [FMP](https://site.financialmodelingprep.com) — reconciled into a single schema,
@@ -34,8 +34,8 @@ A blank means that vendor does not carry the field.
 ## Install
 
 ```bash
-git clone https://github.com/vesaias/investunity
-cd investunity
+git clone https://github.com/vesaias/FinDataPipeline
+cd FinDataPipeline
 python -m venv .venv
 .venv/Scripts/activate      # Windows
 # source .venv/bin/activate # macOS / Linux
@@ -51,7 +51,7 @@ cp settings.example.toml settings.toml
 ```
 
 Edit `settings.toml` and fill in `eodhd_api_token` and `fmp_api_key`. Every
-setting can also be given as an environment variable (`INVESTUNITY_RETRIES=5`)
+setting can also be given as an environment variable (`FINDATAPIPELINE_RETRIES=5`)
 or a CLI flag (`--set retries=5`), which take precedence in that order. An
 unknown key or a malformed `--set` argument is rejected immediately (exit
 code 2) rather than silently ignored.
@@ -62,16 +62,16 @@ List the companies you want in `data/tickers.csv` — see
 ## Run
 
 ```bash
-investunity fetch       # download raw vendor JSON
-investunity normalize   # convert to long-form parquet
-investunity unify       # harmonize and merge
-investunity reconcile   # compare the vendors
+findatapipeline fetch       # download raw vendor JSON
+findatapipeline normalize   # convert to long-form parquet
+findatapipeline unify       # harmonize and merge
+findatapipeline reconcile   # compare the vendors
 streamlit run dashboard/app.py
 ```
 
 Each stage writes to disk, so you can re-run any of them without refetching.
 `fetch` accepts a repeatable `--ticker` flag to refresh a single symbol
-instead of the whole ticker file, e.g. `investunity fetch --ticker AAPL.US`.
+instead of the whole ticker file, e.g. `findatapipeline fetch --ticker AAPL.US`.
 A `--ticker` that matches nothing in the ticker file is an error, not an
 empty run.
 
@@ -86,11 +86,11 @@ fiscal years and three quarters, built from the test fixtures — so you can
 explore the UI before fetching anything. Point the dashboard at it:
 
 ```bash
-INVESTUNITY_OUTPUT_DIR=data/output/sample streamlit run dashboard/app.py
+FINDATAPIPELINE_OUTPUT_DIR=data/output/sample streamlit run dashboard/app.py
 ```
 
 ```powershell
-$env:INVESTUNITY_OUTPUT_DIR = "data/output/sample"   # Windows PowerShell
+$env:FINDATAPIPELINE_OUTPUT_DIR = "data/output/sample"   # Windows PowerShell
 streamlit run dashboard/app.py
 ```
 

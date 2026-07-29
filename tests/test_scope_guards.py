@@ -139,7 +139,7 @@ def test_windows_path_pattern_does_not_trip_on_urls():
         "https:" + "//eodhd.com/api",
         "http:" + "//example.test",
         "data/output/sample",
-        "$env:INVESTUNITY_OUTPUT_DIR",
+        "$env:FINDATAPIPELINE_OUTPUT_DIR",
         "see the docs at line 3",
     ):
         assert not WINDOWS_PATH.search(benign), benign
@@ -228,14 +228,14 @@ def test_example_settings_exists_and_has_no_real_key():
 
 def test_readme_documents_setup():
     text = (ROOT / "README.md").read_text(encoding="utf-8").lower()
-    for topic in ("settings.example.toml", "pip install", "investunity fetch", "streamlit"):
+    for topic in ("settings.example.toml", "pip install", "findatapipeline fetch", "streamlit"):
         assert topic.lower() in text
 
 
 def test_scope_is_fundamentals_only():
     # Prices, dividends, splits and ESG belong to a different project. The
     # vendor clients are where they would creep in first.
-    from investunity.vendors import eodhd, fmp
+    from findatapipeline.vendors import eodhd, fmp
 
     assert eodhd.ENDPOINTS == ("fundamentals",)
     assert set(fmp.ENDPOINTS) == {

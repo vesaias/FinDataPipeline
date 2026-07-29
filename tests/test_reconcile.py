@@ -3,9 +3,9 @@ import logging
 import polars as pl
 import pytest
 
-from investunity.mapping import FieldMap, MappingRow
-from investunity.normalize import LONG_SCHEMA, fiscal_period_for
-from investunity.reconcile import (
+from findatapipeline.mapping import FieldMap, MappingRow
+from findatapipeline.normalize import LONG_SCHEMA, fiscal_period_for
+from findatapipeline.reconcile import (
     KEY,
     RECONCILE_SCHEMA,
     reconcile,
@@ -13,8 +13,8 @@ from investunity.reconcile import (
     summarize_disagreements,
     summarize_fallback,
 )
-from investunity.tickers import TickerMap, TickerPair
-from investunity.unify import GRAIN, PROVENANCE_SCHEMA
+from findatapipeline.tickers import TickerMap, TickerPair
+from findatapipeline.unify import GRAIN, PROVENANCE_SCHEMA
 
 
 @pytest.fixture
@@ -267,7 +267,7 @@ def test_grain_collision_is_logged(field_map, ticker_map, caplog):
         row("eodhd", "AMD.US", "totalRevenue", 1183.0, year=2022,
             period_level="quarterly", end_date="2022-12-31"),
     ])
-    with caplog.at_level(logging.WARNING, logger="investunity.reconcile"):
+    with caplog.at_level(logging.WARNING, logger="findatapipeline.reconcile"):
         out = reconcile(eod, frame([]), field_map, ticker_map, 0.01)
 
     # Not fixed here -- only made visible. Three quarters come out, not four.
@@ -291,7 +291,7 @@ def test_no_collision_warning_for_calendar_aligned_quarters_reconcile(field_map,
         row("eodhd", "AAPL.US", "totalRevenue", 4.0, year=2024,
             period_level="quarterly", end_date="2024-12-31"),
     ])
-    with caplog.at_level(logging.WARNING, logger="investunity.reconcile"):
+    with caplog.at_level(logging.WARNING, logger="findatapipeline.reconcile"):
         reconcile(eod, frame([]), field_map, ticker_map, 0.01)
     assert "collision" not in caplog.text
 
@@ -301,7 +301,7 @@ def test_no_collision_warning_when_vendors_agree_on_report_end_date_reconcile(fi
     # resolution, not a collision.
     eod = frame([row("eodhd", "AAPL.US", "totalRevenue", 100.0)])
     fmp = frame([row("fmp", "AAPL", "revenue", 100.0)])
-    with caplog.at_level(logging.WARNING, logger="investunity.reconcile"):
+    with caplog.at_level(logging.WARNING, logger="findatapipeline.reconcile"):
         reconcile(eod, fmp, field_map, ticker_map, 0.01)
     assert "collision" not in caplog.text
 
@@ -315,7 +315,7 @@ def test_no_warning_for_cross_vendor_drift_one_day_apart_reconcile(field_map, ti
     # reconcile()'s two independent per-vendor calls.
     eod = frame([row("eodhd", "AAPL.US", "totalRevenue", 383285.0, end_date="2023-09-30")])
     fmp = frame([row("fmp", "AAPL", "revenue", 383285.0, end_date="2023-09-29")])
-    with caplog.at_level(logging.WARNING, logger="investunity.reconcile"):
+    with caplog.at_level(logging.WARNING, logger="findatapipeline.reconcile"):
         reconcile(eod, fmp, field_map, ticker_map, 0.01)
     assert "collision" not in caplog.text
 
@@ -337,7 +337,7 @@ def test_single_vendor_collision_alongside_cross_vendor_drift_reconcile(field_ma
         row("eodhd", "AAPL.US", "totalRevenue", 383285.0, end_date="2023-09-30"),
     ])
     fmp = frame([row("fmp", "AAPL", "revenue", 383285.0, end_date="2023-09-29")])
-    with caplog.at_level(logging.WARNING, logger="investunity.reconcile"):
+    with caplog.at_level(logging.WARNING, logger="findatapipeline.reconcile"):
         reconcile(eod, fmp, field_map, ticker_map, 0.01)
 
     assert "AMD.US" in caplog.text

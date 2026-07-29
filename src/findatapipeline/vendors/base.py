@@ -16,7 +16,7 @@ from typing import Any
 
 import requests
 
-from investunity.config import Settings
+from findatapipeline.config import Settings
 
 log = logging.getLogger(__name__)
 

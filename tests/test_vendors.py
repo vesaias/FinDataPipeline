@@ -4,9 +4,9 @@ import pytest
 
 import requests
 
-from investunity.config import MissingCredentialError, Settings
-from investunity.vendors import base, eodhd, fmp
-from investunity.vendors.base import TOO_MANY_REQUESTS, _redact, fetch_json
+from findatapipeline.config import MissingCredentialError, Settings
+from findatapipeline.vendors import base, eodhd, fmp
+from findatapipeline.vendors.base import TOO_MANY_REQUESTS, _redact, fetch_json
 
 
 class FakeResponse:

@@ -6,9 +6,9 @@ from pathlib import Path
 import polars as pl
 import pytest
 
-from investunity.config import Settings
-from investunity.normalize import LONG_SCHEMA, normalize_eodhd, normalize_fmp
-from investunity.pipeline import (
+from findatapipeline.config import Settings
+from findatapipeline.normalize import LONG_SCHEMA, normalize_eodhd, normalize_fmp
+from findatapipeline.pipeline import (
     _write_json,
     load_long,
     run_fetch,
@@ -16,7 +16,7 @@ from investunity.pipeline import (
     run_reconcile,
     run_unify,
 )
-from investunity.vendors import eodhd, fmp
+from findatapipeline.vendors import eodhd, fmp
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -119,7 +119,7 @@ def test_run_normalize_on_missing_raw_dir_writes_empty_schema_not_error(settings
 
 
 def test_run_normalize_warns_when_a_raw_dir_is_missing(settings, caplog):
-    with caplog.at_level(logging.WARNING, logger="investunity.pipeline"):
+    with caplog.at_level(logging.WARNING, logger="findatapipeline.pipeline"):
         run_normalize(settings)
     assert "does not exist" in caplog.text
 
@@ -129,7 +129,7 @@ def test_run_normalize_does_not_warn_when_a_raw_dir_exists_but_is_empty(settings
     (settings.raw_dir / "fmp" / "income-statement").mkdir(parents=True)
     (settings.raw_dir / "fmp" / "balance-sheet-statement").mkdir(parents=True)
     (settings.raw_dir / "fmp" / "cash-flow-statement").mkdir(parents=True)
-    with caplog.at_level(logging.WARNING, logger="investunity.pipeline"):
+    with caplog.at_level(logging.WARNING, logger="findatapipeline.pipeline"):
         run_normalize(settings)
     assert "does not exist" not in caplog.text
 
@@ -197,7 +197,7 @@ def test_run_fetch_counts_a_ticker_that_fetched_nothing_as_failed(
         ({}, ["fundamentals (status 500)"]),
         ({}, ["income-statement/annual (status 500)"]),
     )
-    with caplog.at_level(logging.INFO, logger="investunity.pipeline"):
+    with caplog.at_level(logging.INFO, logger="findatapipeline.pipeline"):
         with pytest.raises(ValueError, match="AAPL"):
             run_fetch(settings)
 
@@ -211,7 +211,7 @@ def test_run_fetch_reports_a_partial_fetch(settings, monkeypatch, caplog):
         ({"fundamentals": {"Financials": {}}}, []),
         ({}, ["income-statement/quarterly (status 429)"]),
     )
-    with caplog.at_level(logging.INFO, logger="investunity.pipeline"):
+    with caplog.at_level(logging.INFO, logger="findatapipeline.pipeline"):
         run_fetch(settings)
 
     assert "fetched 1 of 1 tickers (1 partial)" in caplog.text
@@ -224,7 +224,7 @@ def test_run_fetch_counts_a_successful_ticker_as_fetched(settings, monkeypatch, 
         ({"fundamentals": {"Financials": {}}}, []),
         ({"income-statement/annual": []}, []),
     )
-    with caplog.at_level(logging.INFO, logger="investunity.pipeline"):
+    with caplog.at_level(logging.INFO, logger="findatapipeline.pipeline"):
         run_fetch(settings)
 
     assert "fetched 1 of 1 tickers (0 partial)" in caplog.text
@@ -288,7 +288,7 @@ def test_run_fetch_some_succeed_some_fail_does_not_raise_and_reports_both(
     monkeypatch.setattr(eodhd, "fetch_ticker", fake_eodhd_fetch)
     monkeypatch.setattr(fmp, "fetch_ticker", fake_fmp_fetch)
 
-    with caplog.at_level(logging.INFO, logger="investunity.pipeline"):
+    with caplog.at_level(logging.INFO, logger="findatapipeline.pipeline"):
         run_fetch(two_ticker_settings)  # must not raise -- one ticker still succeeded
 
     assert "fetched 1 of 2 tickers" in caplog.text

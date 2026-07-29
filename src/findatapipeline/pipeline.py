@@ -11,13 +11,13 @@ from pathlib import Path
 
 import polars as pl
 
-from investunity.config import Settings
-from investunity.mapping import load_field_map
-from investunity.normalize import LONG_SCHEMA, normalize_eodhd, normalize_fmp
-from investunity.reconcile import reconcile
-from investunity.tickers import load_ticker_map
-from investunity.unify import unify
-from investunity.vendors import eodhd, fmp
+from findatapipeline.config import Settings
+from findatapipeline.mapping import load_field_map
+from findatapipeline.normalize import LONG_SCHEMA, normalize_eodhd, normalize_fmp
+from findatapipeline.reconcile import reconcile
+from findatapipeline.tickers import load_ticker_map
+from findatapipeline.unify import unify
+from findatapipeline.vendors import eodhd, fmp
 
 log = logging.getLogger(__name__)
 

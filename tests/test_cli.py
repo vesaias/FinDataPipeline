@@ -1,6 +1,6 @@
 import pytest
-from investunity.cli import build_parser, main
-from investunity.vendors import eodhd, fmp
+from findatapipeline.cli import build_parser, main
+from findatapipeline.vendors import eodhd, fmp
 
 
 def test_parser_exposes_all_subcommands():
@@ -27,8 +27,8 @@ def test_settings_overridable_from_cli():
 
 
 def test_missing_credentials_exits_with_clear_message(tmp_path, capsys, monkeypatch):
-    monkeypatch.delenv("INVESTUNITY_EODHD_API_TOKEN", raising=False)
-    monkeypatch.delenv("INVESTUNITY_FMP_API_KEY", raising=False)
+    monkeypatch.delenv("FINDATAPIPELINE_EODHD_API_TOKEN", raising=False)
+    monkeypatch.delenv("FINDATAPIPELINE_FMP_API_KEY", raising=False)
     empty = tmp_path / "settings.toml"
     empty.write_text("", encoding="utf-8")
     code = main(["--config", str(empty), "unify"])
@@ -101,8 +101,8 @@ ticker_file = "{ticker_file.as_posix()}"
 def test_corrupt_raw_json_exits_nonzero_and_names_the_file(tmp_path, capsys, monkeypatch):
     # Finding 2: a corrupt raw JSON file must not escape as a bare traceback,
     # and the message must name the offending file.
-    monkeypatch.setenv("INVESTUNITY_EODHD_API_TOKEN", "t")
-    monkeypatch.setenv("INVESTUNITY_FMP_API_KEY", "k")
+    monkeypatch.setenv("FINDATAPIPELINE_EODHD_API_TOKEN", "t")
+    monkeypatch.setenv("FINDATAPIPELINE_FMP_API_KEY", "k")
     cfg, data_dir, _ = _write_minimal_project(tmp_path)
 
     bad = data_dir / "raw" / "eodhd" / "fundamentals" / "AAPL.US.json"
@@ -119,8 +119,8 @@ def test_nonexistent_explicit_config_exits_nonzero_naming_that_path(tmp_path, ca
     # I8: previously this loaded defaults and then complained that
     # eodhd_api_token was missing from settings.toml -- a file the user
     # never named. The error must name the path they actually typed.
-    monkeypatch.delenv("INVESTUNITY_EODHD_API_TOKEN", raising=False)
-    monkeypatch.delenv("INVESTUNITY_FMP_API_KEY", raising=False)
+    monkeypatch.delenv("FINDATAPIPELINE_EODHD_API_TOKEN", raising=False)
+    monkeypatch.delenv("FINDATAPIPELINE_FMP_API_KEY", raising=False)
     missing = tmp_path / "typo.toml"
 
     code = main(["--config", str(missing), "unify"])
@@ -132,8 +132,8 @@ def test_nonexistent_explicit_config_exits_nonzero_naming_that_path(tmp_path, ca
 
 def test_mistyped_config_key_exits_nonzero_naming_the_key(tmp_path, capsys, monkeypatch):
     # C4 end to end: the file layer must reject what --set already rejects.
-    monkeypatch.setenv("INVESTUNITY_EODHD_API_TOKEN", "t")
-    monkeypatch.setenv("INVESTUNITY_FMP_API_KEY", "k")
+    monkeypatch.setenv("FINDATAPIPELINE_EODHD_API_TOKEN", "t")
+    monkeypatch.setenv("FINDATAPIPELINE_FMP_API_KEY", "k")
     cfg = tmp_path / "settings.toml"
     cfg.write_text("[network]\nretires = 9\n", encoding="utf-8")
 
@@ -146,8 +146,8 @@ def test_mistyped_config_key_exits_nonzero_naming_the_key(tmp_path, capsys, monk
 def test_invalid_log_level_exits_nonzero_instead_of_raising(tmp_path, capsys, monkeypatch):
     # logging.basicConfig raises ValueError on an unknown level, and it was
     # being called outside the error handling.
-    monkeypatch.setenv("INVESTUNITY_EODHD_API_TOKEN", "t")
-    monkeypatch.setenv("INVESTUNITY_FMP_API_KEY", "k")
+    monkeypatch.setenv("FINDATAPIPELINE_EODHD_API_TOKEN", "t")
+    monkeypatch.setenv("FINDATAPIPELINE_FMP_API_KEY", "k")
     cfg, _, _ = _write_minimal_project(tmp_path)
 
     code = main(["--config", str(cfg), "--set", "log_level=NOISY", "unify"])
@@ -160,8 +160,8 @@ def test_invalid_log_level_exits_nonzero_instead_of_raising(tmp_path, capsys, mo
 
 
 def test_fetch_all_tickers_failing_exits_nonzero(tmp_path, capsys, monkeypatch):
-    monkeypatch.setenv("INVESTUNITY_EODHD_API_TOKEN", "t")
-    monkeypatch.setenv("INVESTUNITY_FMP_API_KEY", "k")
+    monkeypatch.setenv("FINDATAPIPELINE_EODHD_API_TOKEN", "t")
+    monkeypatch.setenv("FINDATAPIPELINE_FMP_API_KEY", "k")
     cfg, _, _ = _write_minimal_project(tmp_path)
 
     monkeypatch.setattr(
@@ -180,8 +180,8 @@ def test_fetch_all_tickers_failing_exits_nonzero(tmp_path, capsys, monkeypatch):
 def test_empty_ticker_file_exits_nonzero_with_clear_message(tmp_path, capsys, monkeypatch):
     # Finding 2: a ValueError from load_ticker_map (empty file) must not
     # escape as a bare traceback either.
-    monkeypatch.setenv("INVESTUNITY_EODHD_API_TOKEN", "t")
-    monkeypatch.setenv("INVESTUNITY_FMP_API_KEY", "k")
+    monkeypatch.setenv("FINDATAPIPELINE_EODHD_API_TOKEN", "t")
+    monkeypatch.setenv("FINDATAPIPELINE_FMP_API_KEY", "k")
     cfg, _, ticker_file = _write_minimal_project(tmp_path, empty_tickers=True)
 
     code = main(["--config", str(cfg), "unify"])

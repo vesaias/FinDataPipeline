@@ -1,5 +1,5 @@
 """Dashboard views. All computation lives in apply_filters and the
-investunity package -- the render functions only draw."""
+findatapipeline package -- the render functions only draw."""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -64,7 +64,7 @@ def render_coverage(coverage: pl.DataFrame) -> None:
     st.subheader("Field coverage by vendor")
     st.caption("How many facts each vendor supplies, per field.")
     if coverage.height == 0:
-        st.info("No reconciliation data yet. Run `investunity reconcile`.")
+        st.info("No reconciliation data yet. Run `findatapipeline reconcile`.")
         return
     fig = px.bar(
         coverage, x="internal_name", y="n", color="status",
@@ -87,7 +87,7 @@ def render_fallback(by_vendor: pl.DataFrame, by_field: pl.DataFrame) -> None:
     st.subheader("Which vendor supplied each value")
     st.caption("How often the fallback vendor fills a gap left by the primary.")
     if by_field.height == 0:
-        st.info("No provenance data yet. Run `investunity unify`.")
+        st.info("No provenance data yet. Run `findatapipeline unify`.")
         return
     fig = px.pie(by_vendor, names="source_vendor", values="n")
     st.plotly_chart(fig, use_container_width=True)
@@ -119,7 +119,7 @@ def render_screener(silver: pl.DataFrame, numeric_fields: list[str]) -> None:
     st.subheader("Screener")
     st.caption("Filter on raw vendor fields. No derived indicators.")
     if silver.height == 0:
-        st.info("No unified data yet. Run `investunity unify`.")
+        st.info("No unified data yet. Run `findatapipeline unify`.")
         return
 
     n = st.number_input("Number of rules", min_value=0, max_value=5, value=1)
