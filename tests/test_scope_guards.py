@@ -125,11 +125,11 @@ def test_windows_path_pattern_catches_a_single_backslash_path():
     # absolute output path the original screener script carried, which the
     # previous pattern silently failed to match.
     bs = chr(92)
-    offender = f"V:{bs}InvestProj{bs}data{bs}gold"
+    offender = f"V:{bs}LegacyRepo{bs}data{bs}gold"
     assert WINDOWS_PATH.search(offender), "the guard must catch its own example"
 
     # The doubled form, as it appears inside an ordinary Python string.
-    assert WINDOWS_PATH.search(f"V:{bs}{bs}InvestProj")
+    assert WINDOWS_PATH.search(f"V:{bs}{bs}LegacyRepo")
     # And the forward-slash form.
     assert WINDOWS_PATH.search("C" + ":/Users/someone")
 

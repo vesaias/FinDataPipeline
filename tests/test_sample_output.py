@@ -93,7 +93,7 @@ def test_sample_covers_every_reconciliation_status_the_dashboard_shows():
     # must contain actual disagreement and actual one-sided coverage.
     recon = pl.read_parquet(SAMPLE_DIR / "reconcile.parquet")
     statuses = set(recon["status"].unique().to_list())
-    assert {"agree", "eod_only"} <= statuses
+    assert {"agree", "disagree", "eod_only"} <= statuses
 
 
 def test_sample_contains_quarterly_rows():
