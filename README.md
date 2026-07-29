@@ -21,7 +21,8 @@ project unifies vendor data, it does not analyze it.
 - Merges into one table, primary vendor first, secondary filling gaps
 - Reports where the vendors disagree, what each is missing, and which one
   supplied every value
-- Serves all of that in a Streamlit dashboard, including a screener
+- Serves all of that in a Streamlit dashboard, including a screener whose
+  results show which vendor supplied each field
 
 ## The mapping file
 

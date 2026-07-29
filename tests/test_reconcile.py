@@ -12,6 +12,7 @@ from findatapipeline.reconcile import (
     summarize_coverage,
     summarize_disagreements,
     summarize_fallback,
+    summarize_screener_vendors,
 )
 from findatapipeline.tickers import TickerMap, TickerPair
 from findatapipeline.unify import GRAIN, PROVENANCE_SCHEMA
@@ -345,3 +346,61 @@ def test_single_vendor_collision_alongside_cross_vendor_drift_reconcile(field_ma
     assert "2022-12-31" in caplog.text
     assert "2023-09-29" not in caplog.text
     assert "AAPL.US" not in caplog.text
+
+
+# --- G1: the screener companion table -- which vendor supplied each field --
+
+
+def _screener_row(ticker, year=2023, **fields):
+    row = {"ticker": ticker, "period_level": "annual", "fiscal_year": year,
+           "fiscal_period": "FY", "report_end_date": f"{year}-09-30"}
+    row.update(fields)
+    return row
+
+
+def test_summarize_screener_vendors_reports_the_right_vendor_per_field():
+    result = pl.DataFrame([
+        _screener_row("AAPL.US", revenue=383285.0, equity=62146.0),
+        _screener_row("MSFT.US", year=2023, revenue=211915.0, equity=166542.0),
+    ])
+    provenance = pl.DataFrame(
+        [
+            _prov_row("AAPL.US", "revenue", "eodhd"),
+            # Same company-period, two fields from two different vendors.
+            _prov_row("AAPL.US", "equity", "fmp"),
+            _prov_row("MSFT.US", "revenue", "eodhd"),
+            _prov_row("MSFT.US", "equity", "eodhd"),
+        ],
+        schema=PROVENANCE_SCHEMA,
+    )
+    out = summarize_screener_vendors(result, provenance, ["revenue", "equity"])
+
+    by_ticker = {row["ticker"]: row for row in out.to_dicts()}
+    assert by_ticker["AAPL.US"]["revenue"] == "eodhd"
+    assert by_ticker["AAPL.US"]["equity"] == "fmp"
+    assert by_ticker["MSFT.US"]["revenue"] == "eodhd"
+    assert by_ticker["MSFT.US"]["equity"] == "eodhd"
+
+
+def test_summarize_screener_vendors_empty_result_returns_empty_with_schema():
+    result = pl.DataFrame(schema={
+        "ticker": pl.Utf8, "period_level": pl.Utf8, "fiscal_year": pl.Int32,
+        "fiscal_period": pl.Utf8, "report_end_date": pl.Utf8,
+    })
+    provenance = pl.DataFrame(
+        [_prov_row("AAPL.US", "revenue", "eodhd")], schema=PROVENANCE_SCHEMA
+    )
+    out = summarize_screener_vendors(result, provenance, ["revenue"])
+    assert out.height == 0
+    assert set(out.columns) == set(GRAIN) | {"revenue"}
+
+
+def test_summarize_screener_vendors_field_absent_from_provenance_does_not_crash():
+    result = pl.DataFrame([_screener_row("AAPL.US", revenue=383285.0, madeUpField=1.0)])
+    provenance = pl.DataFrame(
+        [_prov_row("AAPL.US", "revenue", "eodhd")], schema=PROVENANCE_SCHEMA
+    )
+    out = summarize_screener_vendors(result, provenance, ["revenue", "madeUpField"])
+    assert out.height == 1
+    assert out["revenue"][0] == "eodhd"
+    assert out["madeUpField"][0] is None

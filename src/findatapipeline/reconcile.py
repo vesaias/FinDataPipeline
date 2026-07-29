@@ -144,3 +144,49 @@ def summarize_fallback(provenance: pl.DataFrame) -> tuple[pl.DataFrame, pl.DataF
         .sort(["internal_name", "source_vendor"])
     )
     return by_vendor, by_field
+
+
+def summarize_screener_vendors(
+    result: pl.DataFrame, provenance: pl.DataFrame, fields: list[str]
+) -> pl.DataFrame:
+    """Which vendor supplied each displayed field, for the screener's survivors.
+
+    Keyed the same way as the screener result (GRAIN), one column per
+    requested field holding the source_vendor name instead of the value --
+    a companion table the view can display right under the results, so
+    "AAPL.US, 2023, revenue=383285.0" is never shown without also saying
+    which vendor that 383285.0 came from.
+
+    result is the screener output *after* filtering, not the full silver
+    table: attribution is only computed for company-periods that actually
+    survived the user's filters, otherwise a wide screen of unrelated
+    companies would compute provenance for rows nobody asked to see.
+
+    A field that is in `fields` (because it is a silver column) but never
+    appears in `provenance` at all -- possible if a mapping.csv entry maps
+    a field that unify() happened to drop for every row -- still gets a
+    column, filled with nulls, rather than crashing the pivot the way a
+    plain `.pivot()` would if that internal_name were simply absent.
+    """
+    grain_schema = {c: LONG_SCHEMA[c] for c in GRAIN}
+    schema = grain_schema | {f: pl.Utf8 for f in fields}
+
+    if result.height == 0 or not fields:
+        return pl.DataFrame(schema=schema)
+
+    keys = result.select(GRAIN).unique(maintain_order=True)
+    matched = provenance.filter(pl.col("internal_name").is_in(fields)).join(
+        keys, on=GRAIN, how="inner"
+    )
+
+    pivoted = (
+        matched.pivot(values="source_vendor", index=GRAIN, on="internal_name", aggregate_function="first")
+        if matched.height > 0
+        else pl.DataFrame(schema=grain_schema)
+    )
+
+    missing = [f for f in fields if f not in pivoted.columns]
+    if missing:
+        pivoted = pivoted.with_columns([pl.lit(None, dtype=pl.Utf8).alias(f) for f in missing])
+
+    return keys.join(pivoted, on=GRAIN, how="left").select(list(schema)).sort(GRAIN)

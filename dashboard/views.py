@@ -8,6 +8,8 @@ import plotly.express as px
 import polars as pl
 import streamlit as st
 
+from findatapipeline.reconcile import summarize_screener_vendors
+
 OPERATORS = ("gt", "lt", "between", "top_n")
 
 
@@ -115,7 +117,7 @@ def render_ticker_mapping_unavailable(ticker_file, example_file, error: Exceptio
     )
 
 
-def render_screener(silver: pl.DataFrame, numeric_fields: list[str]) -> None:
+def render_screener(silver: pl.DataFrame, numeric_fields: list[str], provenance: pl.DataFrame) -> None:
     st.subheader("Screener")
     st.caption("Filter on raw vendor fields. No derived indicators.")
     if silver.height == 0:
@@ -149,3 +151,8 @@ def render_screener(silver: pl.DataFrame, numeric_fields: list[str]) -> None:
     result = apply_filters(silver, filters)
     st.write(f"{result.height} of {silver.height} companies match")
     st.dataframe(result, use_container_width=True)
+
+    st.caption("Which vendor supplied each field above, for the same companies and periods.")
+    st.dataframe(
+        summarize_screener_vendors(result, provenance, numeric_fields), use_container_width=True
+    )

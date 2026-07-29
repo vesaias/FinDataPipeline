@@ -94,7 +94,7 @@ def main() -> None:
         # cannot silently leave a key column exposed as a screener field.
         grain = set(GRAIN) | {"report_end_date"}
         numeric = [c for c in silver.columns if c not in grain]
-        views.render_screener(silver, numeric)
+        views.render_screener(silver, numeric, provenance)
 
 
 # Streamlit execs this file as a module named "__main__", so this guard still
