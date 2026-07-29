@@ -49,6 +49,9 @@ class Settings:
     # behaviour
     rel_diff_threshold: float = 0.01
     vendor_priority: tuple[str, ...] = ("eodhd", "fmp")
+    # rapidfuzz score floor (0-100) for the company-name fallback that pairs
+    # a vendor ticker with no explicit tickers.csv entry to its counterpart.
+    fuzzy_threshold: int = 70
     # Which period granularities to request from FMP. EODHD returns both in
     # one payload; FMP needs one request per period, so this is a list. Both
     # are fetched by default: requesting only annual made every quarterly
@@ -65,7 +68,7 @@ _COERCE: dict[str, Any] = {
     "output_dir": Path, "mapping_file": Path, "ticker_file": Path,
     "sleep_between_calls": float, "retries": int, "max_workers": int,
     "timeout_seconds": float, "rel_diff_threshold": float,
-    "dashboard_top_disagreements": int,
+    "dashboard_top_disagreements": int, "fuzzy_threshold": int,
 }
 
 # Settings whose value is a sequence of strings from any of three sources.

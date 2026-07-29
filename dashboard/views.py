@@ -96,10 +96,23 @@ def render_fallback(by_vendor: pl.DataFrame, by_field: pl.DataFrame) -> None:
     st.dataframe(by_field, use_container_width=True)
 
 
-def render_ticker_mapping(pairs: pl.DataFrame) -> None:
+def render_ticker_mapping(pairs: pl.DataFrame, fuzzy_matches: pl.DataFrame) -> None:
     st.subheader("Ticker mapping")
     st.caption("EODHD carries an exchange suffix; FMP usually does not.")
+
+    st.write("Explicit pairs (tickers.csv)")
     st.dataframe(pairs, use_container_width=True)
+
+    st.write("Fuzzy matches — company-name fallback for tickers with no explicit pair")
+    st.caption(
+        "low_confidence marks a score in the lower half of the range above the "
+        "configured threshold; a match like that deserves a manual entry in "
+        "tickers.csv rather than staying on the fallback."
+    )
+    if fuzzy_matches.height == 0:
+        st.info("No fuzzy matches to show.")
+        return
+    st.dataframe(fuzzy_matches, use_container_width=True)
 
 
 def render_ticker_mapping_unavailable(ticker_file, example_file, error: Exception) -> None:

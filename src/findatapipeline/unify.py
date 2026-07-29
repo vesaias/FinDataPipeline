@@ -11,7 +11,7 @@ import polars as pl
 
 from findatapipeline.mapping import FieldMap
 from findatapipeline.normalize import LONG_SCHEMA
-from findatapipeline.tickers import TickerMap
+from findatapipeline.tickers import TickerMap, fuzzy_match_pairs
 
 log = logging.getLogger(__name__)
 
@@ -155,18 +155,32 @@ def harmonize(long_df: pl.DataFrame, field_map: FieldMap) -> pl.DataFrame:
     return mapped
 
 
-def canonical_ticker(df: pl.DataFrame, ticker_map: TickerMap) -> pl.DataFrame:
+def canonical_ticker(
+    df: pl.DataFrame, ticker_map: TickerMap, fuzzy_threshold: int | None = None
+) -> pl.DataFrame:
     """Rewrite FMP tickers into the EODHD form so both vendors align.
 
-    An FMP ticker with no mapping entry passes through unchanged -- that is
-    correct (we never synthesise a suffix), but it means that ticker will
-    coexist as its own, un-unified "company" instead of merging with its
-    EODHD counterpart. That failure mode is silent unless logged, so it's
-    logged once here, naming the count and up to ten of the tickers.
+    An explicit tickers.csv row always wins: the remap built from full
+    pairs is computed first and never overwritten by a fuzzy candidate.
+
+    fuzzy_threshold is the fallback, not the primary path -- it only ever
+    applies to an FMP ticker with no explicit mapping entry, and only when
+    the caller passes a threshold at all. None (the default) disables it
+    entirely, which is what every caller that predates this fallback still
+    gets: unify() and reconcile() are the only callers, and both now read
+    the threshold from Settings rather than hardcoding one.
+
+    An FMP ticker that fuzzy matching cannot rescue -- because no candidate
+    scored above the threshold, or because neither vendor's row in
+    tickers.csv carries a name to match on -- passes through unchanged,
+    same as before: it never synthesises a suffix, and that ticker will
+    coexist as its own, un-unified "company". That failure mode is silent
+    unless logged, so it's logged here, naming the count and up to ten of
+    the tickers, same as always.
     """
     if df.height == 0:
         return df
-    remap = {p.fmp_ticker: p.eodhd_ticker for p in ticker_map.pairs if p.fmp_ticker}
+    remap = {p.fmp_ticker: p.eodhd_ticker for p in ticker_map.pairs if p.fmp_ticker and p.eodhd_ticker}
 
     unmapped = sorted(
         df.filter((pl.col("vendor") == "fmp") & ~pl.col("ticker").is_in(list(remap)))[
@@ -175,6 +189,26 @@ def canonical_ticker(df: pl.DataFrame, ticker_map: TickerMap) -> pl.DataFrame:
         .unique()
         .to_list()
     )
+
+    if fuzzy_threshold is not None and unmapped:
+        fuzzy = fuzzy_match_pairs(ticker_map, fuzzy_threshold)
+        fuzzy_remap = {
+            row["fmp_ticker"]: row["eodhd_ticker"]
+            for row in fuzzy.to_dicts()
+            if row["fmp_ticker"] in unmapped
+        }
+        if fuzzy_remap:
+            log.info(
+                "%d FMP ticker(s) matched an EODHD counterpart by company name "
+                "(fuzzy fallback, threshold=%d), showing up to %d: %s",
+                len(fuzzy_remap), fuzzy_threshold, _LOG_SAMPLE,
+                ", ".join(f"{fmp}->{eod}" for fmp, eod in list(sorted(fuzzy_remap.items()))[:_LOG_SAMPLE]),
+            )
+        # Explicit pairs were computed first and are never overwritten: a
+        # fuzzy candidate can only fill a key remap does not already have.
+        remap = {**fuzzy_remap, **remap}
+        unmapped = sorted(set(unmapped) - set(fuzzy_remap))
+
     if unmapped:
         log.info(
             "%d FMP ticker(s) had no entry in the ticker map and passed through "
@@ -191,7 +225,12 @@ def canonical_ticker(df: pl.DataFrame, ticker_map: TickerMap) -> pl.DataFrame:
     )
 
 
-def prepare(long_df: pl.DataFrame, field_map: FieldMap, ticker_map: TickerMap) -> pl.DataFrame:
+def prepare(
+    long_df: pl.DataFrame,
+    field_map: FieldMap,
+    ticker_map: TickerMap,
+    fuzzy_threshold: int | None = None,
+) -> pl.DataFrame:
     """Long-form vendor rows, ready to be keyed on the grain.
 
     Canonicalise the ticker, attach internal_name, then drop null values.
@@ -205,7 +244,7 @@ def prepare(long_df: pl.DataFrame, field_map: FieldMap, ticker_map: TickerMap) -
     caller should rely on that silently.
     """
     harmonized = harmonize(
-        canonical_ticker(long_df.select(list(LONG_SCHEMA)), ticker_map), field_map
+        canonical_ticker(long_df.select(list(LONG_SCHEMA)), ticker_map, fuzzy_threshold), field_map
     )
     return harmonized.filter(pl.col("value").is_not_null())
 
@@ -216,8 +255,15 @@ def unify(
     field_map: FieldMap,
     ticker_map: TickerMap,
     vendor_priority: tuple[str, ...],
+    fuzzy_threshold: int | None = None,
 ) -> tuple[pl.DataFrame, pl.DataFrame]:
-    """Return (wide silver table, provenance table)."""
+    """Return (wide silver table, provenance table).
+
+    fuzzy_threshold, when given, lets an FMP ticker with no explicit
+    tickers.csv entry still unify with its EODHD counterpart via a
+    company-name match -- see canonical_ticker(). Omitting it (the default)
+    reproduces the exact pre-fallback behaviour.
+    """
     for name in field_map.internal_names():
         if name in _RESERVED_INTERNAL_NAMES:
             raise ValueError(
@@ -234,7 +280,7 @@ def unify(
         )
 
     combined = pl.concat([f.select(list(LONG_SCHEMA)) for f in frames])
-    harmonized = prepare(combined, field_map, ticker_map)
+    harmonized = prepare(combined, field_map, ticker_map, fuzzy_threshold)
 
     if harmonized.height == 0:
         return (

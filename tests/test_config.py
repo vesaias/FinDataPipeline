@@ -66,6 +66,33 @@ fmp_api_key = "k"
     assert s.rel_diff_threshold == 0.01
     assert s.dashboard_top_disagreements == 200
     assert s.vendor_priority == ("eodhd", "fmp")
+    assert s.fuzzy_threshold == 70
+
+
+# --- G2: fuzzy_threshold, restored alongside match_by_name -----------------
+
+
+def test_fuzzy_threshold_from_file(tmp_path):
+    cfg = write_config(tmp_path, """
+[credentials]
+eodhd_api_token = "t"
+fmp_api_key = "k"
+
+[behaviour]
+fuzzy_threshold = 85
+""")
+    assert load_settings(cfg).fuzzy_threshold == 85
+
+
+def test_fuzzy_threshold_from_env(tmp_path, monkeypatch):
+    cfg = write_config(tmp_path, """
+[credentials]
+eodhd_api_token = "t"
+fmp_api_key = "k"
+""")
+    monkeypatch.setenv("FINDATAPIPELINE_FUZZY_THRESHOLD", "55")
+    assert load_settings(cfg).fuzzy_threshold == 55
+    assert isinstance(load_settings(cfg).fuzzy_threshold, int)
 
 
 def test_file_value_beats_default(tmp_path):
@@ -222,6 +249,7 @@ def test_the_shipped_example_settings_file_is_valid(tmp_path):
     s = load_settings(cfg)
     assert s.vendor_priority == ("eodhd", "fmp")
     assert s.fmp_periods == ("annual", "quarterly")
+    assert s.fuzzy_threshold == 70
 
 
 # --- I8: an explicit --config path that does not exist is an error ---------

@@ -1,7 +1,8 @@
+import logging
 import re
 
 import pytest
-from findatapipeline.tickers import load_ticker_map
+from findatapipeline.tickers import TickerMap, TickerPair, fuzzy_match_pairs, load_ticker_map, match_by_name
 
 FIXTURE = """eodhd_ticker,fmp_ticker,name
 AAPL.US,AAPL,Apple Inc
@@ -143,4 +144,154 @@ def test_real_world_symbol_formats_still_load(tmp_path, eod, fmp):
     tm = load_ticker_map(p)
     assert tm.pairs[0].eodhd_ticker == eod
     assert tm.pairs[0].fmp_ticker == fmp
+
+
+# --- G2: match_by_name, recovered from git history (src/investunity/tickers.py
+# before commit 4834afd) -- one-to-one greedy assignment, deterministic
+# tie-breaking. Recovered rather than rewritten; logging of accepted and
+# rejected candidates is the one addition, since the earlier review flagged
+# the silent loser-drop as a deferred finding. ------------------------------
+
+
+def test_fuzzy_matches_close_company_names():
+    result = match_by_name(["Apple Inc"], ["Apple Inc."], threshold=70)
+    assert len(result) == 1
+    assert result[0][0] == "Apple Inc"
+    assert result[0][1] == "Apple Inc."
+    assert result[0][2] >= 70
+
+
+def test_fuzzy_rejects_unrelated_names():
+    assert match_by_name(["Apple Inc"], ["Zurich Insurance"], threshold=70) == []
+
+
+def test_fuzzy_threshold_is_respected():
+    # Measured: fuzz.token_sort_ratio("Apple Inc", "Apple Computer") ~= 52.17
+    loose = match_by_name(["Apple Inc"], ["Apple Computer"], threshold=50)
+    strict = match_by_name(["Apple Inc"], ["Apple Computer"], threshold=60)
+    assert len(loose) == 1
+    assert loose[0][2] >= 50
+    assert strict == []
+
+
+def test_fuzzy_matching_is_one_to_one():
+    result = match_by_name(
+        ["Apple Inc", "Apple Holdings"], ["Apple Inc."], threshold=50
+    )
+    assert len(result) == 1
+    # "Apple Inc" scores higher against "Apple Inc." than "Apple Holdings" does,
+    # so it must be the one that claims the only right-hand candidate.
+    assert result[0][0] == "Apple Inc"
+    assert result[0][1] == "Apple Inc."
+
+
+def test_fuzzy_matching_clean_one_to_one_matches_everything():
+    result = match_by_name(
+        ["Apple Inc", "Zurich Insurance"],
+        ["Apple Inc.", "Zurich Insurance Group"],
+        threshold=50,
+    )
+    assert len(result) == 2
+    matched = {(a, b) for a, b, _ in result}
+    assert matched == {("Apple Inc", "Apple Inc."), ("Zurich Insurance", "Zurich Insurance Group")}
+
+
+def test_fuzzy_matching_is_order_independent():
+    forward = match_by_name(
+        ["Apple Inc", "Apple Holdings"], ["Apple Inc."], threshold=50
+    )
+    backward = match_by_name(
+        ["Apple Holdings", "Apple Inc"], ["Apple Inc."], threshold=50
+    )
+    assert forward == backward
+
+
+def test_fuzzy_match_is_logged_at_info(caplog):
+    with caplog.at_level(logging.INFO, logger="findatapipeline.tickers"):
+        match_by_name(["Apple Inc"], ["Apple Inc."], threshold=70)
+    assert "Apple Inc" in caplog.text
+    assert "Apple Inc." in caplog.text
+    assert caplog.records[0].levelname == "INFO"
+
+
+def test_fuzzy_match_loser_is_logged(caplog):
+    # Two lefts competing for one right: "Apple Inc" wins, "Apple Holdings"
+    # loses the one-to-one assignment and must still show up in the log --
+    # the silent version of this drop is exactly what an earlier review
+    # flagged.
+    with caplog.at_level(logging.INFO, logger="findatapipeline.tickers"):
+        result = match_by_name(
+            ["Apple Inc", "Apple Holdings"], ["Apple Inc."], threshold=50
+        )
+    assert len(result) == 1
+    assert "Apple Holdings" in caplog.text
+    assert "lost the one-to-one assignment" in caplog.text
+
+
+# --- G2: fuzzy_match_pairs -- the ticker-map-level wrapper used by both the
+# unify() fallback and the dashboard's ticker-mapping view. -----------------
+
+
+def _tm(pairs):
+    return TickerMap([TickerPair(*p) for p in pairs])
+
+
+def test_fuzzy_match_pairs_ignores_explicit_full_pairs():
+    # A row with both tickers filled is already an explicit pair and must
+    # never be treated as fuzzy-matching material, however similar its name
+    # is to some other row.
+    tm = _tm([
+        ("AAPL.US", "AAPL", "Apple Inc"),
+        ("", "AAPLX", "Apple Inc Duplicate"),
+    ])
+    out = fuzzy_match_pairs(tm, threshold=50)
+    assert "AAPL" not in out["fmp_ticker"].to_list()
+
+
+def test_fuzzy_match_pairs_pairs_single_sided_rows_by_name():
+    tm = _tm([
+        ("SAP.XETRA", "", "SAP SE"),
+        ("", "SAP", "SAP SE Group"),
+    ])
+    out = fuzzy_match_pairs(tm, threshold=50)
+    assert out.height == 1
+    assert out["eodhd_ticker"][0] == "SAP.XETRA"
+    assert out["fmp_ticker"][0] == "SAP"
+    assert out["score"][0] >= 50
+
+
+def test_fuzzy_match_pairs_no_candidate_above_threshold_stays_unmatched():
+    tm = _tm([
+        ("SAP.XETRA", "", "SAP SE"),
+        ("", "ZURN", "Zurich Insurance Group"),
+    ])
+    out = fuzzy_match_pairs(tm, threshold=70)
+    assert out.height == 0
+
+
+def test_fuzzy_match_pairs_flags_low_confidence_scores():
+    # threshold=50 -> margin is (50 + 100) / 2 = 75. A score just above the
+    # threshold but below the margin must be flagged; a near-perfect score
+    # must not.
+    tm = _tm([
+        ("A.US", "", "Apple Inc"),
+        ("", "AC", "Apple Computer"),
+        ("B.US", "", "Zurich Insurance"),
+        ("", "ZI", "Zurich Insurance Group"),
+    ])
+    out = fuzzy_match_pairs(tm, threshold=50)
+    by_fmp = {row["fmp_ticker"]: row for row in out.to_dicts()}
+    assert by_fmp["AC"]["score"] < 75
+    assert by_fmp["AC"]["low_confidence"] is True
+    assert by_fmp["ZI"]["score"] >= 75
+    assert by_fmp["ZI"]["low_confidence"] is False
+
+
+def test_fuzzy_match_pairs_empty_when_one_side_has_no_single_sided_rows():
+    tm = _tm([("AAPL.US", "AAPL", "Apple Inc")])
+    out = fuzzy_match_pairs(tm, threshold=50)
+    assert out.height == 0
+    assert set(out.columns) == {
+        "eodhd_ticker", "fmp_ticker", "name_eodhd", "name_fmp", "score", "low_confidence",
+    }
 

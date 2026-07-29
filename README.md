@@ -17,7 +17,8 @@ project unifies vendor data, it does not analyze it.
 
 - Fetches fundamentals from both vendors
 - Harmonizes their field names through a 71-row mapping (`data/mapping.csv`)
-- Matches tickers across vendors (`AAPL.US` ↔ `AAPL`) through `data/tickers.csv`
+- Matches tickers across vendors (`AAPL.US` ↔ `AAPL`) through `data/tickers.csv`,
+  with a company-name fuzzy fallback for the ones that file leaves unmapped
 - Merges into one table, primary vendor first, secondary filling gaps
 - Reports where the vendors disagree, what each is missing, and which one
   supplied every value

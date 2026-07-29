@@ -357,6 +357,43 @@ def test_run_unify_writes_silver_and_provenance(settings, eodhd_payload, fmp_pay
     assert set(provenance["source_vendor"].unique().to_list()) <= {"eodhd", "fmp"}
 
 
+def test_run_unify_honours_fuzzy_threshold_from_settings(tmp_path, eodhd_payload, fmp_payload):
+    # G2: the fallback threshold must come from Settings, not a literal
+    # baked into unify()/canonical_ticker(). tickers.csv here carries no
+    # explicit AAPL.US<->AAPL pair, only two single-sided rows whose names
+    # score ~67 against each other (see tests/test_unify.py for the same
+    # pair scored directly) -- strict enough to reject at 90, loose enough
+    # to accept at 50.
+    data_dir = tmp_path / "data"
+    mapping_file = tmp_path / "mapping.csv"
+    mapping_file.write_text(MAPPING_CSV, encoding="utf-8")
+    ticker_file = tmp_path / "tickers.csv"
+    ticker_file.write_text(
+        "eodhd_ticker,fmp_ticker,name\n"
+        "AAPL.US,,Apple Inc\n"
+        ",AAPL,Apple Incorporated\n",
+        encoding="utf-8",
+    )
+    common = dict(
+        eodhd_api_token="t", fmp_api_key="k", data_dir=data_dir,
+        raw_dir=data_dir / "raw", normalized_dir=data_dir / "normalized",
+        output_dir=data_dir / "output", mapping_file=mapping_file, ticker_file=ticker_file,
+    )
+    strict = Settings(**common, fuzzy_threshold=90)
+    loose = Settings(**common, fuzzy_threshold=50)
+
+    _write_raw(strict, eodhd_payload, fmp_payload)
+    run_normalize(strict)
+
+    run_unify(strict)
+    strict_silver = pl.read_parquet(strict.output_dir / "silver.parquet")
+    assert set(strict_silver["ticker"].unique().to_list()) == {"AAPL.US", "AAPL"}
+
+    run_unify(loose)
+    loose_silver = pl.read_parquet(loose.output_dir / "silver.parquet")
+    assert loose_silver["ticker"].unique().to_list() == ["AAPL.US"]
+
+
 def test_run_unify_is_rerunnable(settings, eodhd_payload, fmp_payload):
     _write_raw(settings, eodhd_payload, fmp_payload)
     run_normalize(settings)

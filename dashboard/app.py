@@ -20,7 +20,7 @@ for _path in (REPO_ROOT, REPO_ROOT / "src"):
 
 from findatapipeline.config import DEFAULT_CONFIG_FILENAME, load_settings  # noqa: E402
 from findatapipeline.reconcile import summarize_coverage, summarize_disagreements, summarize_fallback  # noqa: E402
-from findatapipeline.tickers import load_ticker_map  # noqa: E402
+from findatapipeline.tickers import fuzzy_match_pairs, load_ticker_map  # noqa: E402
 from findatapipeline.unify import GRAIN  # noqa: E402
 from dashboard import views  # noqa: E402
 
@@ -85,7 +85,8 @@ def main() -> None:
                 settings.ticker_file, REPO_ROOT / "data" / "tickers.example.csv", exc
             )
         else:
-            views.render_ticker_mapping(pl.DataFrame([vars(p) for p in pairs.pairs]))
+            fuzzy = fuzzy_match_pairs(pairs, settings.fuzzy_threshold)
+            views.render_ticker_mapping(pl.DataFrame([vars(p) for p in pairs.pairs]), fuzzy)
     else:
         # findatapipeline.unify.GRAIN plus report_end_date: the wide silver
         # table's non-fact columns. Every other column is a raw unified

@@ -8,9 +8,15 @@ from __future__ import annotations
 
 import csv
 import io
+import logging
 import re
 from dataclasses import dataclass
 from pathlib import Path
+
+import polars as pl
+from rapidfuzz import fuzz
+
+log = logging.getLogger(__name__)
 
 # Tickers come from a user-supplied tickers.csv and are later interpolated
 # into raw-file paths (pipeline._write_json, under settings.raw_dir) and into
@@ -114,4 +120,119 @@ def load_ticker_map(path: Path) -> TickerMap:
     if not pairs:
         raise ValueError(f"no ticker rows found in {path}")
     return TickerMap(pairs)
+
+
+def match_by_name(
+    left: list[str],
+    right: list[str],
+    threshold: int,
+) -> list[tuple[str, str, float]]:
+    """Fuzzy-match company names, one-to-one, best pairs first.
+
+    Used only when the ticker file has no entry -- a fallback, not the
+    primary path, because name matching is inherently uncertain. Each left
+    name and each right name is claimed by at most one pair: letting two
+    distinct companies collapse onto the same match would be the worst
+    outcome this function could produce.
+
+    Every accepted pair and every candidate that scored above threshold but
+    lost the one-to-one assignment is logged at INFO -- a loser is exactly
+    the kind of silent loss this project exists to surface, the same
+    reasoning that already makes harmonize() and canonical_ticker() log
+    what they drop.
+    """
+    candidates: list[tuple[str, str, float]] = []
+    for a in left:
+        for b in right:
+            score = fuzz.token_sort_ratio(a, b)
+            if score >= threshold:
+                candidates.append((a, b, score))
+
+    # Highest score first; ties broken by left name then right name so the
+    # result never depends on input ordering.
+    candidates.sort(key=lambda c: (-c[2], c[0], c[1]))
+
+    used_left: set[str] = set()
+    used_right: set[str] = set()
+    out: list[tuple[str, str, float]] = []
+    for a, b, score in candidates:
+        if a in used_left or b in used_right:
+            log.info(
+                "fuzzy name match: %r <-> %r (score=%.1f, threshold=%d) lost the "
+                "one-to-one assignment to a higher-ranked candidate and was dropped",
+                a, b, score, threshold,
+            )
+            continue
+        used_left.add(a)
+        used_right.add(b)
+        out.append((a, b, score))
+        log.info(
+            "fuzzy name match: %r <-> %r (score=%.1f, threshold=%d)",
+            a, b, score, threshold,
+        )
+    return out
+
+
+FUZZY_MATCH_SCHEMA = {
+    "eodhd_ticker": pl.Utf8,
+    "fmp_ticker": pl.Utf8,
+    "name_eodhd": pl.Utf8,
+    "name_fmp": pl.Utf8,
+    "score": pl.Float64,
+    "low_confidence": pl.Boolean,
+}
+
+
+def fuzzy_match_pairs(ticker_map: TickerMap, threshold: int) -> pl.DataFrame:
+    """Company-name candidates for tickers.csv rows that name a company at
+    only one vendor.
+
+    A row with both eodhd_ticker and fmp_ticker filled is already an
+    explicit pair and never enters this matching -- an explicit row always
+    wins over any fuzzy candidate, by construction, since this function
+    never looks at those rows in the first place. A row with only one
+    ticker filled but a name gives match_by_name something to work with:
+    it is the only source of company names anywhere in this project, since
+    the vendor payloads normalize() reads carry no company-name field.
+
+    low_confidence flags a score in the lower half of the range between the
+    threshold and a perfect match (100) -- derived from the configured
+    threshold rather than a second literal, so raising or lowering
+    fuzzy_threshold moves the flag with it instead of leaving it stranded
+    at a fixed cutoff.
+
+    Shared by unify.canonical_ticker (to fill gaps in the ticker map) and
+    the dashboard's ticker-mapping view (to show the confidence and flag
+    weak matches), so the two never compute different answers about the
+    same fuzzy match.
+    """
+    eod_only = {
+        p.name: p.eodhd_ticker for p in ticker_map.pairs
+        if p.eodhd_ticker and not p.fmp_ticker and p.name
+    }
+    fmp_only = {
+        p.name: p.fmp_ticker for p in ticker_map.pairs
+        if p.fmp_ticker and not p.eodhd_ticker and p.name
+    }
+
+    if not eod_only or not fmp_only:
+        return pl.DataFrame(schema=FUZZY_MATCH_SCHEMA)
+
+    matches = match_by_name(list(eod_only), list(fmp_only), threshold)
+    if not matches:
+        return pl.DataFrame(schema=FUZZY_MATCH_SCHEMA)
+
+    margin = (threshold + 100) / 2
+    rows = [
+        {
+            "eodhd_ticker": eod_only[eod_name],
+            "fmp_ticker": fmp_only[fmp_name],
+            "name_eodhd": eod_name,
+            "name_fmp": fmp_name,
+            "score": float(score),
+            "low_confidence": score < margin,
+        }
+        for eod_name, fmp_name, score in matches
+    ]
+    return pl.DataFrame(rows, schema=FUZZY_MATCH_SCHEMA)
 

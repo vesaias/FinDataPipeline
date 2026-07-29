@@ -5,7 +5,7 @@ import pytest
 
 from findatapipeline.mapping import FieldMap, MappingRow
 from findatapipeline.tickers import TickerMap, TickerPair
-from findatapipeline.unify import GRAIN, harmonize, unify
+from findatapipeline.unify import GRAIN, canonical_ticker, harmonize, unify
 from findatapipeline.normalize import LONG_SCHEMA, fiscal_period_for
 
 
@@ -451,3 +451,86 @@ def test_no_warning_for_calendar_aligned_quarters_across_two_vendors(
     with caplog.at_level(logging.WARNING, logger="findatapipeline.unify"):
         unify(eod, fmp, field_map, ticker_map, ("eodhd", "fmp"))
     assert "collision" not in caplog.text
+
+
+# --- G2: the fuzzy name-matching fallback, wired in at canonical_ticker ----
+
+
+def _fmp_row(ticker, value=100.0):
+    return long_frame([{"ticker": ticker, "vendor": "fmp", "period_level": "annual",
+                        "fiscal_year": 2023, "report_end_date": "2023-09-30",
+                        "field": "revenue", "value": value}])
+
+
+def test_fuzzy_threshold_none_disables_the_fallback_entirely():
+    # The default -- every caller that predates the fallback must see the
+    # exact old behaviour: an unmapped ticker passes through unchanged.
+    ticker_map = TickerMap([TickerPair("AAPI.US", "", "Apple Inc")])
+    out = canonical_ticker(_fmp_row("AAPLZ"), ticker_map)
+    assert out["ticker"][0] == "AAPLZ"
+
+
+def test_explicit_pair_is_never_overridden_by_a_fuzzy_candidate():
+    ticker_map = TickerMap([
+        TickerPair("AAPL.US", "AAPL", "Apple Inc"),   # explicit full pair
+        TickerPair("AAPI.US", "", "Apple Inc"),        # single-sided, same name
+        TickerPair("", "AAPLX", "Apple Inc"),          # single-sided, unmapped ticker
+    ])
+    df = pl.concat([_fmp_row("AAPL"), _fmp_row("AAPLX")])
+    out = canonical_ticker(df, ticker_map, fuzzy_threshold=50)
+
+    by_ticker = dict(zip(df["ticker"].to_list(), out["ticker"].to_list()))
+    # AAPL has an explicit mapping to AAPL.US and must keep it, even though
+    # AAPI.US is an equally good (identical) name match.
+    assert by_ticker["AAPL"] == "AAPL.US"
+    # AAPLX has no explicit mapping, so it falls back to the fuzzy match.
+    assert by_ticker["AAPLX"] == "AAPI.US"
+
+
+def test_unmapped_ticker_with_close_name_match_is_paired_and_logged(caplog):
+    ticker_map = TickerMap([
+        TickerPair("SAP.XETRA", "", "SAP SE"),
+        TickerPair("", "SAP", "SAP SE Group"),
+    ])
+    with caplog.at_level(logging.INFO, logger="findatapipeline.unify"):
+        out = canonical_ticker(_fmp_row("SAP"), ticker_map, fuzzy_threshold=50)
+
+    assert out["ticker"][0] == "SAP.XETRA"
+    assert "fuzzy fallback" in caplog.text
+    assert "SAP->SAP.XETRA" in caplog.text
+
+
+def test_unmapped_ticker_with_no_candidate_above_threshold_stays_unmatched():
+    ticker_map = TickerMap([
+        TickerPair("SAP.XETRA", "", "SAP SE"),
+        TickerPair("", "ZURN", "Zurich Insurance Group"),
+    ])
+    out = canonical_ticker(_fmp_row("ZURN"), ticker_map, fuzzy_threshold=70)
+    # No forced pairing: the ticker passes through exactly as it arrived.
+    assert out["ticker"][0] == "ZURN"
+
+
+def test_unify_wires_the_fuzzy_fallback_through_to_the_merged_table(field_map):
+    # End-to-end: an FMP ticker unify() would otherwise leave un-unified
+    # merges with its EODHD counterpart once a threshold is supplied.
+    ticker_map = TickerMap([
+        TickerPair("AAPL.US", "", "Apple Inc"),
+        TickerPair("", "AAPL", "Apple Incorporated"),
+    ])
+    eod = long_frame([{"ticker": "AAPL.US", "vendor": "eodhd", "period_level": "annual",
+                       "fiscal_year": 2023, "report_end_date": "2023-09-30",
+                       "field": "totalRevenue", "value": 383285.0}])
+    fmp = long_frame([{"ticker": "AAPL", "vendor": "fmp", "period_level": "annual",
+                       "fiscal_year": 2023, "report_end_date": "2023-09-30",
+                       "field": "revenue", "value": 383285.0}])
+
+    without_fuzzy, _ = unify(eod, fmp, field_map, ticker_map, ("eodhd", "fmp"))
+    with_fuzzy, _ = unify(eod, fmp, field_map, ticker_map, ("eodhd", "fmp"), fuzzy_threshold=50)
+
+    # Without the fallback the two tickers never unify -- two rows, one
+    # missing the other vendor's field entirely.
+    assert without_fuzzy.height == 2
+    # With it, the same real company merges into one row with both fields.
+    assert with_fuzzy.height == 1
+    assert with_fuzzy["ticker"][0] == "AAPL.US"
+    assert with_fuzzy["revenue"][0] == 383285.0

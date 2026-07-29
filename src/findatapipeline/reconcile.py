@@ -33,10 +33,16 @@ RECONCILE_SCHEMA = {
 }
 
 
-def _side(df: pl.DataFrame, field_map: FieldMap, ticker_map: TickerMap, alias: str) -> pl.DataFrame:
+def _side(
+    df: pl.DataFrame,
+    field_map: FieldMap,
+    ticker_map: TickerMap,
+    alias: str,
+    fuzzy_threshold: int | None = None,
+) -> pl.DataFrame:
     if df.height == 0:
         return pl.DataFrame(schema={**{k: RECONCILE_SCHEMA[k] for k in KEY}, alias: pl.Float64})
-    out = prepare(df, field_map, ticker_map)
+    out = prepare(df, field_map, ticker_map, fuzzy_threshold)
     if out.height == 0:
         return pl.DataFrame(schema={**{k: RECONCILE_SCHEMA[k] for k in KEY}, alias: pl.Float64})
     warn_on_collisions(out, KEY, log)
@@ -52,10 +58,17 @@ def reconcile(
     field_map: FieldMap,
     ticker_map: TickerMap,
     rel_diff_threshold: float,
+    fuzzy_threshold: int | None = None,
 ) -> pl.DataFrame:
-    """One row per (ticker, period, field) seen by at least one vendor."""
-    left = _side(eodhd_long, field_map, ticker_map, "eod_value")
-    right = _side(fmp_long, field_map, ticker_map, "fmp_value")
+    """One row per (ticker, period, field) seen by at least one vendor.
+
+    fuzzy_threshold is plumbed through to canonical_ticker() the same way
+    unify() uses it, via the shared prepare() -- see unify.canonical_ticker
+    for what it does. Omitting it (the default) reproduces the exact
+    pre-fallback behaviour.
+    """
+    left = _side(eodhd_long, field_map, ticker_map, "eod_value", fuzzy_threshold)
+    right = _side(fmp_long, field_map, ticker_map, "fmp_value", fuzzy_threshold)
 
     if left.height == 0 and right.height == 0:
         return pl.DataFrame(schema=RECONCILE_SCHEMA)

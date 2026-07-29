@@ -220,6 +220,7 @@ def run_unify(settings: Settings) -> None:
         field_map,
         ticker_map,
         settings.vendor_priority,
+        settings.fuzzy_threshold,
     )
     settings.output_dir.mkdir(parents=True, exist_ok=True)
     wide.write_parquet(settings.output_dir / "silver.parquet")
@@ -236,6 +237,7 @@ def run_reconcile(settings: Settings) -> None:
         field_map,
         ticker_map,
         settings.rel_diff_threshold,
+        settings.fuzzy_threshold,
     )
     settings.output_dir.mkdir(parents=True, exist_ok=True)
     recon.write_parquet(settings.output_dir / "reconcile.parquet")
