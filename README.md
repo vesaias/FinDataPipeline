@@ -2,11 +2,16 @@
 
 Company fundamentals from two vendors — [EODHD](https://eodhd.com) and
 [FMP](https://site.financialmodelingprep.com) — reconciled into a single schema,
-with the disagreements made visible.
+with the disagreements made visible, plus a Streamlit dashboard and screener
+over the result.
 
 Two vendors describe the same balance sheet with different field names, different
 ticker conventions, and different gaps. Anyone using both ends up writing this
 translation layer. This is that layer, extracted and tested.
+
+Scope is fundamentals only — income statement, balance sheet, cash flow. No
+prices, dividends, splits, or ESG, and no derived indicators or ratios: this
+project unifies vendor data, it does not analyze it.
 
 ## What it does
 
@@ -96,23 +101,6 @@ streamlit run dashboard/app.py
 
 It is generated from `tests/fixtures/`, and a test regenerates it and
 compares, so it cannot quietly fall out of step with the code.
-
-## Scope
-
-Fundamentals only — income statement, balance sheet, cash flow. No prices,
-dividends, splits, or ESG. No derived indicators or ratios: this project unifies
-vendor data, it does not analyze it.
-
-## Known limitations
-
-Quarter labels are derived from the report end month (`fiscal_period_for` in
-`normalize.py`), which assumes a quarter ends inside its own calendar
-quarter. Companies on a 52/53-week fiscal calendar, or that changed their
-fiscal year end, can have two genuinely distinct periods land on the same
-label — AMD's FY2022 Q4 candidates, 2022-10-01 and 2022-12-31, are a real
-example. When that happens, `unify()` and `reconcile()` keep one period and
-discard the other, but the collapse is logged as a `WARNING`, naming the
-ticker, period, and competing dates, rather than applied silently.
 
 ## Tests
 

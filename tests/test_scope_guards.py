@@ -9,7 +9,7 @@ directory. Path("src") etc. would resolve against cwd, which breaks under an
 IDE test runner or a CI step that cd's elsewhere before invoking pytest.
 
 Two scopes are enforced. The Python-source scans cover src/, dashboard/ and
-tests/ -- tests/ was previously exempt, and CONTRIBUTING.md claims mechanical
+tests/ -- tests/ was previously exempt from every scan, so the one real
 enforcement without qualification, so a private absolute path sat in
 test_config.py unnoticed. The credential and absolute-path scans additionally
 run over *every tracked file*, because what leaks when the repository is
@@ -155,7 +155,7 @@ def test_secret_pattern_catches_a_hardcoded_key():
 
 
 def test_python_files_includes_tests():
-    # tests/ was outside every scan while CONTRIBUTING.md claimed otherwise.
+    # tests/ was outside every scan, which is where the one real violation sat.
     scanned = {p.resolve() for p in python_files()}
     assert Path(__file__).resolve() in scanned
 
