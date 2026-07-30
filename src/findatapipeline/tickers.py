@@ -18,6 +18,9 @@ from rapidfuzz import fuzz
 
 log = logging.getLogger(__name__)
 
+# How many offending names to name in a warning before truncating.
+_LOG_SAMPLE = 10
+
 # Tickers come from a user-supplied tickers.csv and are later interpolated
 # into raw-file paths (pipeline._write_json, under settings.raw_dir) and into
 # an EODHD URL path segment (vendors/eodhd.build_url) with no further
@@ -183,6 +186,17 @@ FUZZY_MATCH_SCHEMA = {
 }
 
 
+def _ambiguous_names(pairs: list[TickerPair]) -> set[str]:
+    """Names carried by more than one row -- unusable for name matching."""
+    seen: set[str] = set()
+    dupes: set[str] = set()
+    for p in pairs:
+        if p.name in seen:
+            dupes.add(p.name)
+        seen.add(p.name)
+    return dupes
+
+
 def fuzzy_match_pairs(ticker_map: TickerMap, threshold: int) -> pl.DataFrame:
     """Company-name candidates for tickers.csv rows that name a company at
     only one vendor.
@@ -206,14 +220,30 @@ def fuzzy_match_pairs(ticker_map: TickerMap, threshold: int) -> pl.DataFrame:
     weak matches), so the two never compute different answers about the
     same fuzzy match.
     """
-    eod_only = {
-        p.name: p.eodhd_ticker for p in ticker_map.pairs
+    # Keyed on name, so two single-sided rows sharing a name would collapse
+    # to whichever came last in the CSV -- silently, and before
+    # match_by_name's one-to-one guard and loser logging could ever run.
+    # An ambiguous name cannot be resolved by name matching, so those rows
+    # are excluded and reported rather than resolved arbitrarily.
+    eod_side = [
+        p for p in ticker_map.pairs
         if p.eodhd_ticker and not p.fmp_ticker and p.name
-    }
-    fmp_only = {
-        p.name: p.fmp_ticker for p in ticker_map.pairs
+    ]
+    fmp_side = [
+        p for p in ticker_map.pairs
         if p.fmp_ticker and not p.eodhd_ticker and p.name
-    }
+    ]
+    ambiguous = _ambiguous_names(eod_side) | _ambiguous_names(fmp_side)
+    if ambiguous:
+        log.warning(
+            "%s company name(s) appear on more than one unmapped ticker row, so "
+            "they cannot be matched by name and are skipped: %s. Add an explicit "
+            "eodhd_ticker/fmp_ticker pair for them in the ticker file.",
+            len(ambiguous), ", ".join(sorted(ambiguous)[:_LOG_SAMPLE]),
+        )
+
+    eod_only = {p.name: p.eodhd_ticker for p in eod_side if p.name not in ambiguous}
+    fmp_only = {p.name: p.fmp_ticker for p in fmp_side if p.name not in ambiguous}
 
     if not eod_only or not fmp_only:
         return pl.DataFrame(schema=FUZZY_MATCH_SCHEMA)

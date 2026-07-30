@@ -295,3 +295,49 @@ def test_fuzzy_match_pairs_empty_when_one_side_has_no_single_sided_rows():
         "eodhd_ticker", "fmp_ticker", "name_eodhd", "name_fmp", "score", "low_confidence",
     }
 
+
+
+def _write_ticker_file(tmp_path, rows: str, name: str = "t.csv"):
+    p = tmp_path / name
+    p.write_text("eodhd_ticker,fmp_ticker,name\n" + rows, encoding="utf-8")
+    return p
+
+
+def test_duplicate_name_on_unmapped_rows_is_skipped_not_resolved_arbitrarily(tmp_path, caplog):
+    # Two eodhd-only rows share a name, so neither can be identified by name.
+    # Picking one would merge a company's facts into a different company's
+    # row -- exactly what match_by_name's one-to-one guard exists to prevent,
+    # except this collapse happened before that guard could run.
+    p = _write_ticker_file(
+        tmp_path,
+        "APLE.US,,Apple Inc\nAAPL.US,,Apple Inc\n,AAPL,Apple Inc\n",
+    )
+    with caplog.at_level(logging.WARNING, logger="findatapipeline.tickers"):
+        out = fuzzy_match_pairs(load_ticker_map(p), 70)
+    assert out.height == 0
+    assert "Apple Inc" in caplog.text
+    assert "cannot be matched by name" in caplog.text
+
+
+def test_duplicate_name_result_does_not_depend_on_row_order(tmp_path):
+    a = _write_ticker_file(
+        tmp_path, "APLE.US,,Apple Inc\nAAPL.US,,Apple Inc\n,AAPL,Apple Inc\n", "a.csv"
+    )
+    b = _write_ticker_file(
+        tmp_path, "AAPL.US,,Apple Inc\nAPLE.US,,Apple Inc\n,AAPL,Apple Inc\n", "b.csv"
+    )
+    assert fuzzy_match_pairs(load_ticker_map(a), 70).equals(
+        fuzzy_match_pairs(load_ticker_map(b), 70)
+    )
+
+
+def test_unambiguous_names_still_match_when_another_name_is_ambiguous(tmp_path):
+    # The skip must be scoped to the ambiguous name, not disable matching.
+    p = _write_ticker_file(
+        tmp_path,
+        "APLE.US,,Apple Inc\nAAPL.US,,Apple Inc\n,AAPL,Apple Inc\n"
+        "SAP.XETRA,,SAP SE\n,SAP,SAP SE\n",
+    )
+    out = fuzzy_match_pairs(load_ticker_map(p), 70)
+    assert out["eodhd_ticker"].to_list() == ["SAP.XETRA"]
+    assert out["fmp_ticker"].to_list() == ["SAP"]
